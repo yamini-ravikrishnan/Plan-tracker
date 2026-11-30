@@ -38,6 +38,14 @@
     }
   }
 
+  function clearGuestLocalState() {
+    try {
+      global.localStorage.removeItem(getLocalKey(null));
+    } catch (_err) {
+      // Ignore storage errors gracefully
+    }
+  }
+
   function hasMeaningfulData(state) {
     if (!state) return false;
     const hasTasks = Object.values(state.weeklyProgress || {}).some(
@@ -45,10 +53,35 @@
     );
     return (
       hasTasks ||
+      Object.keys(state.weeklyCommitments || {}).length > 0 ||
+      Object.keys(state.weeklyReviews || {}).length > 0 ||
+      (state.dailyCheckins && state.dailyCheckins.length > 0) ||
       (state.reflections && state.reflections.length > 0) ||
       (state.evidence && state.evidence.length > 0) ||
       Object.keys(state.readingStatuses || {}).length > 0
     );
+  }
+
+  function isMissingTableError(err, tableName) {
+    if (!err) return false;
+    const msg = String(err.message || '').toLowerCase();
+    return (
+      err.code === '42P01' ||
+      err.code === 'PGRST205' ||
+      (tableName ? msg.includes(tableName) : false)
+    );
+  }
+
+  function isMissingCommitmentsTableError(err) {
+    return isMissingTableError(err, 'weekly_commitments');
+  }
+
+  function isMissingCheckinsTableError(err) {
+    return isMissingTableError(err, 'daily_checkins');
+  }
+
+  function isMissingReviewsTableError(err) {
+    return isMissingTableError(err, 'weekly_reviews');
   }
 
   /**
@@ -62,17 +95,29 @@
 
     const userId = user.id;
 
-    const [profileRes, progressRes, reflectionsRes, evidenceRes] = await Promise.all([
+    const [profileRes, progressRes, reflectionsRes, evidenceRes, commitmentsRes, checkinsRes, reviewsRes] = await Promise.all([
       sb.from('profiles').select('*').eq('id', userId).maybeSingle(),
       sb.from('weekly_progress').select('*').eq('user_id', userId),
       sb.from('reflections').select('*').eq('user_id', userId).order('updated_at', { ascending: false }),
-      sb.from('evidence_items').select('*').eq('user_id', userId).order('updated_at', { ascending: false })
+      sb.from('evidence_items').select('*').eq('user_id', userId).order('updated_at', { ascending: false }),
+      sb.from('weekly_commitments').select('*').eq('user_id', userId).order('week_number', { ascending: true }),
+      sb.from('daily_checkins').select('*').eq('user_id', userId).order('checkin_date', { ascending: false }),
+      sb.from('weekly_reviews').select('*').eq('user_id', userId).order('week_number', { ascending: false })
     ]);
 
     if (profileRes.error) throw profileRes.error;
     if (progressRes.error) throw progressRes.error;
     if (reflectionsRes.error) throw reflectionsRes.error;
     if (evidenceRes.error) throw evidenceRes.error;
+    if (commitmentsRes.error && !isMissingCommitmentsTableError(commitmentsRes.error)) {
+      throw commitmentsRes.error;
+    }
+    if (checkinsRes.error && !isMissingCheckinsTableError(checkinsRes.error)) {
+      throw checkinsRes.error;
+    }
+    if (reviewsRes.error && !isMissingReviewsTableError(reviewsRes.error)) {
+      throw reviewsRes.error;
+    }
 
     const state = Progress.createDefaultState();
     const fallbackName =
@@ -151,6 +196,85 @@
         updatedAt: row.updated_at
       };
     });
+
+    if (commitmentsRes && !commitmentsRes.error && Array.isArray(commitmentsRes.data)) {
+      commitmentsRes.data.forEach((row) => {
+        state.weeklyCommitments[String(row.week_number)] = {
+          weekNumber: row.week_number,
+          targetHours: Number(row.target_hours),
+          actualHours: Number(row.actual_hours),
+          targetTasks: Number(row.target_tasks),
+          focusSkill: row.focus_skill || 'Foundational Knowledge',
+          weeklyObjective: row.weekly_objective || '',
+          createdAt: row.created_at,
+          updatedAt: row.updated_at
+        };
+        const t = new Date(row.updated_at).getTime();
+        if (t > latestTimestamp) {
+          latestTimestamp = t;
+          state.lastUpdated = row.updated_at;
+        }
+      });
+    } else if (commitmentsRes && isMissingCommitmentsTableError(commitmentsRes.error)) {
+      const localCached = readLocalState(userId, modules) || readLocalState(null, modules);
+      if (localCached && localCached.weeklyCommitments) {
+        state.weeklyCommitments = localCached.weeklyCommitments;
+      }
+    }
+
+    if (checkinsRes && !checkinsRes.error && Array.isArray(checkinsRes.data)) {
+      state.dailyCheckins = checkinsRes.data.map((row) => {
+        const t = new Date(row.updated_at).getTime();
+        if (t > latestTimestamp) {
+          latestTimestamp = t;
+          state.lastUpdated = row.updated_at;
+        }
+        return {
+          id: row.id,
+          checkinDate: row.checkin_date,
+          weekNumber: row.week_number,
+          learningTopic: row.learning_topic,
+          tasksWorked: row.tasks_worked || '',
+          durationMinutes: Number(row.duration_minutes) || 30,
+          whatLearned: row.what_learned,
+          challenges: row.challenges || '',
+          nextAction: row.next_action || '',
+          createdAt: row.created_at,
+          updatedAt: row.updated_at
+        };
+      });
+    } else if (checkinsRes && isMissingCheckinsTableError(checkinsRes.error)) {
+      const localCached = readLocalState(userId, modules) || readLocalState(null, modules);
+      if (localCached && localCached.dailyCheckins) {
+        state.dailyCheckins = localCached.dailyCheckins;
+      }
+    }
+
+    if (reviewsRes && !reviewsRes.error && Array.isArray(reviewsRes.data)) {
+      reviewsRes.data.forEach((row) => {
+        state.weeklyReviews[String(row.week_number)] = {
+          weekNumber: row.week_number,
+          achievedGoals: row.achieved_goals || '',
+          incompleteTasks: row.incomplete_tasks || '',
+          challenges: row.challenges || '',
+          skillsDeveloped: row.skills_developed || '',
+          improvements: row.improvements || '',
+          nextWeekCommitment: row.next_week_commitment || '',
+          createdAt: row.created_at,
+          updatedAt: row.updated_at
+        };
+        const t = new Date(row.updated_at).getTime();
+        if (t > latestTimestamp) {
+          latestTimestamp = t;
+          state.lastUpdated = row.updated_at;
+        }
+      });
+    } else if (reviewsRes && isMissingReviewsTableError(reviewsRes.error)) {
+      const localCached = readLocalState(userId, modules) || readLocalState(null, modules);
+      if (localCached && localCached.weeklyReviews) {
+        state.weeklyReviews = localCached.weeklyReviews;
+      }
+    }
 
     const normalized = Progress.normalizeState(state, modules);
     writeLocalState(userId, normalized);
@@ -306,6 +430,183 @@
   }
 
   /**
+   * Creates or updates a weekly commitment entry.
+   */
+  async function upsertCommitment(user, commitment, state) {
+    const now = new Date().toISOString();
+    state.lastUpdated = now;
+    writeLocalState(user ? user.id : null, state);
+
+    const sb = SkillTrack.Auth.getClient();
+    if (!sb || !user) return { mode: 'local' };
+
+    const { error } = await sb.from('weekly_commitments').upsert(
+      {
+        user_id: user.id,
+        week_number: Number(commitment.weekNumber),
+        target_hours: Number(commitment.targetHours),
+        actual_hours: Number(commitment.actualHours),
+        target_tasks: Number(commitment.targetTasks),
+        focus_skill: commitment.focusSkill || 'Foundational Knowledge',
+        weekly_objective: commitment.weeklyObjective || ''
+      },
+      { onConflict: 'user_id,week_number' }
+    );
+    if (error) {
+      if (isMissingCommitmentsTableError(error)) {
+        return { mode: 'local-fallback', migrationPending: true };
+      }
+      throw error;
+    }
+
+    await sb.from('profiles').update({ last_synced_at: now }).eq('id', user.id);
+    return { mode: 'cloud' };
+  }
+
+  async function deleteCommitment(user, weekNumber, state) {
+    const now = new Date().toISOString();
+    state.lastUpdated = now;
+    writeLocalState(user ? user.id : null, state);
+
+    const sb = SkillTrack.Auth.getClient();
+    if (!sb || !user) return { mode: 'local' };
+
+    const { error } = await sb
+      .from('weekly_commitments')
+      .delete()
+      .eq('user_id', user.id)
+      .eq('week_number', Number(weekNumber));
+    if (error) {
+      if (isMissingCommitmentsTableError(error)) {
+        return { mode: 'local-fallback', migrationPending: true };
+      }
+      throw error;
+    }
+
+    await sb.from('profiles').update({ last_synced_at: now }).eq('id', user.id);
+    return { mode: 'cloud' };
+  }
+
+  /**
+   * Creates or updates a daily accountability check-in (unique per user_id + checkin_date).
+   */
+  async function upsertDailyCheckin(user, checkin, state) {
+    const now = new Date().toISOString();
+    state.lastUpdated = now;
+    writeLocalState(user ? user.id : null, state);
+
+    const sb = SkillTrack.Auth.getClient();
+    if (!sb || !user) return { mode: 'local' };
+
+    const { error } = await sb.from('daily_checkins').upsert(
+      {
+        user_id: user.id,
+        checkin_date: checkin.checkinDate,
+        week_number: checkin.weekNumber || null,
+        learning_topic: checkin.learningTopic,
+        tasks_worked: checkin.tasksWorked || '',
+        duration_minutes: Number(checkin.durationMinutes),
+        what_learned: checkin.whatLearned,
+        challenges: checkin.challenges || '',
+        next_action: checkin.nextAction || ''
+      },
+      { onConflict: 'user_id,checkin_date' }
+    );
+    if (error) {
+      if (isMissingCheckinsTableError(error)) {
+        return { mode: 'local-fallback', migrationPending: true };
+      }
+      throw error;
+    }
+
+    await sb.from('profiles').update({ last_synced_at: now }).eq('id', user.id);
+    return { mode: 'cloud' };
+  }
+
+  async function deleteDailyCheckin(user, checkinDate, state) {
+    const now = new Date().toISOString();
+    state.lastUpdated = now;
+    writeLocalState(user ? user.id : null, state);
+
+    const sb = SkillTrack.Auth.getClient();
+    if (!sb || !user) return { mode: 'local' };
+
+    const { error } = await sb
+      .from('daily_checkins')
+      .delete()
+      .eq('user_id', user.id)
+      .eq('checkin_date', checkinDate);
+    if (error) {
+      if (isMissingCheckinsTableError(error)) {
+        return { mode: 'local-fallback', migrationPending: true };
+      }
+      throw error;
+    }
+
+    await sb.from('profiles').update({ last_synced_at: now }).eq('id', user.id);
+    return { mode: 'cloud' };
+  }
+
+  /**
+   * Creates or updates a structured weekly accountability review (unique per user_id + week_number).
+   */
+  async function upsertWeeklyReview(user, review, state) {
+    const now = new Date().toISOString();
+    state.lastUpdated = now;
+    writeLocalState(user ? user.id : null, state);
+
+    const sb = SkillTrack.Auth.getClient();
+    if (!sb || !user) return { mode: 'local' };
+
+    const { error } = await sb.from('weekly_reviews').upsert(
+      {
+        user_id: user.id,
+        week_number: Number(review.weekNumber),
+        achieved_goals: review.achievedGoals || '',
+        incomplete_tasks: review.incompleteTasks || '',
+        challenges: review.challenges || '',
+        skills_developed: review.skillsDeveloped || '',
+        improvements: review.improvements || '',
+        next_week_commitment: review.nextWeekCommitment || ''
+      },
+      { onConflict: 'user_id,week_number' }
+    );
+    if (error) {
+      if (isMissingReviewsTableError(error)) {
+        return { mode: 'local-fallback', migrationPending: true };
+      }
+      throw error;
+    }
+
+    await sb.from('profiles').update({ last_synced_at: now }).eq('id', user.id);
+    return { mode: 'cloud' };
+  }
+
+  async function deleteWeeklyReview(user, weekNumber, state) {
+    const now = new Date().toISOString();
+    state.lastUpdated = now;
+    writeLocalState(user ? user.id : null, state);
+
+    const sb = SkillTrack.Auth.getClient();
+    if (!sb || !user) return { mode: 'local' };
+
+    const { error } = await sb
+      .from('weekly_reviews')
+      .delete()
+      .eq('user_id', user.id)
+      .eq('week_number', Number(weekNumber));
+    if (error) {
+      if (isMissingReviewsTableError(error)) {
+        return { mode: 'local-fallback', migrationPending: true };
+      }
+      throw error;
+    }
+
+    await sb.from('profiles').update({ last_synced_at: now }).eq('id', user.id);
+    return { mode: 'cloud' };
+  }
+
+  /**
    * Pushes an entire state snapshot to Supabase (used for JSON import or guest->cloud migration).
    */
   async function syncFullStateToCloud(user, state) {
@@ -328,7 +629,8 @@
     if (profErr) throw profErr;
 
     // 2. Replace weekly progress rows cleanly
-    await sb.from('weekly_progress').delete().eq('user_id', user.id);
+    const { error: delWpErr } = await sb.from('weekly_progress').delete().eq('user_id', user.id);
+    if (delWpErr) throw delWpErr;
     const wpRows = Object.entries(state.weeklyProgress || {}).map(([weekKey, entry]) => ({
       user_id: user.id,
       week_number: Number(weekKey),
@@ -341,7 +643,8 @@
     }
 
     // 3. Replace reflections
-    await sb.from('reflections').delete().eq('user_id', user.id);
+    const { error: delRefErr } = await sb.from('reflections').delete().eq('user_id', user.id);
+    if (delRefErr) throw delRefErr;
     const refRows = (state.reflections || []).map((r) => ({
       user_id: user.id,
       client_id: r.id,
@@ -356,7 +659,8 @@
     }
 
     // 4. Replace evidence items
-    await sb.from('evidence_items').delete().eq('user_id', user.id);
+    const { error: delEvErr } = await sb.from('evidence_items').delete().eq('user_id', user.id);
+    if (delEvErr) throw delEvErr;
     const evRows = (state.evidence || []).map((e) => ({
       user_id: user.id,
       client_id: e.id,
@@ -371,12 +675,76 @@
       if (evErr) throw evErr;
     }
 
+    // 5. Replace weekly commitments (gracefully skip if migration 002 not yet applied)
+    const delCommRes = await sb.from('weekly_commitments').delete().eq('user_id', user.id);
+    if (!delCommRes.error) {
+      const commRows = Object.values(state.weeklyCommitments || {}).map((c) => ({
+        user_id: user.id,
+        week_number: Number(c.weekNumber),
+        target_hours: Number(c.targetHours),
+        actual_hours: Number(c.actualHours),
+        target_tasks: Number(c.targetTasks),
+        focus_skill: c.focusSkill || 'Foundational Knowledge',
+        weekly_objective: c.weeklyObjective || ''
+      }));
+      if (commRows.length > 0) {
+        const { error: commErr } = await sb.from('weekly_commitments').insert(commRows);
+        if (commErr && !isMissingCommitmentsTableError(commErr)) throw commErr;
+      }
+    } else if (!isMissingCommitmentsTableError(delCommRes.error)) {
+      throw delCommRes.error;
+    }
+
+    // 6. Replace daily check-ins (gracefully skip if migration 003 not yet applied)
+    const delChkRes = await sb.from('daily_checkins').delete().eq('user_id', user.id);
+    if (!delChkRes.error) {
+      const chkRows = (state.dailyCheckins || []).map((d) => ({
+        user_id: user.id,
+        checkin_date: d.checkinDate,
+        week_number: d.weekNumber || null,
+        learning_topic: d.learningTopic,
+        tasks_worked: d.tasksWorked || '',
+        duration_minutes: Number(d.durationMinutes),
+        what_learned: d.whatLearned,
+        challenges: d.challenges || '',
+        next_action: d.nextAction || ''
+      }));
+      if (chkRows.length > 0) {
+        const { error: chkErr } = await sb.from('daily_checkins').insert(chkRows);
+        if (chkErr && !isMissingCheckinsTableError(chkErr)) throw chkErr;
+      }
+    } else if (!isMissingCheckinsTableError(delChkRes.error)) {
+      throw delChkRes.error;
+    }
+
+    // 7. Replace weekly reviews (gracefully skip if migration 004 not yet applied)
+    const delRevRes = await sb.from('weekly_reviews').delete().eq('user_id', user.id);
+    if (!delRevRes.error) {
+      const revRows = Object.values(state.weeklyReviews || {}).map((r) => ({
+        user_id: user.id,
+        week_number: Number(r.weekNumber),
+        achieved_goals: r.achievedGoals || '',
+        incomplete_tasks: r.incompleteTasks || '',
+        challenges: r.challenges || '',
+        skills_developed: r.skillsDeveloped || '',
+        improvements: r.improvements || '',
+        next_week_commitment: r.nextWeekCommitment || ''
+      }));
+      if (revRows.length > 0) {
+        const { error: revErr } = await sb.from('weekly_reviews').insert(revRows);
+        if (revErr && !isMissingReviewsTableError(revErr)) throw revErr;
+      }
+    } else if (!isMissingReviewsTableError(delRevRes.error)) {
+      throw delRevRes.error;
+    }
+
     return { mode: 'cloud' };
   }
 
   SkillTrack.Storage = {
     readLocalState,
     writeLocalState,
+    clearGuestLocalState,
     hasMeaningfulData,
     loadCloudState,
     saveProfileAndMeta,
@@ -385,6 +753,12 @@
     deleteReflection,
     upsertEvidence,
     deleteEvidence,
+    upsertCommitment,
+    deleteCommitment,
+    upsertDailyCheckin,
+    deleteDailyCheckin,
+    upsertWeeklyReview,
+    deleteWeeklyReview,
     syncFullStateToCloud
   };
 })(window);

@@ -12,6 +12,18 @@
     return `${prefix}_${Date.now().toString(36)}_${rand}`;
   }
 
+  const PSYCHOLOGY_FOCUS_SKILLS = [
+    'Foundational Knowledge',
+    'Research Literacy',
+    'Biological & Cognitive Foundations',
+    'Developmental & Personality Insights',
+    'Social & Cultural Awareness',
+    'Mental Health & Ethical Practice',
+    'Communication & Helping Skills',
+    'Statistics & Paper Analysis',
+    'Professional & Portfolio Growth'
+  ];
+
   function createDefaultState() {
     const now = new Date().toISOString();
     return {
@@ -23,12 +35,28 @@
         currentWeek: 1,
         weeklyHoursTarget: '4–6 hours'
       },
-      weeklyProgress: {}, // { "1": { completedTasks: ["w1-t1"], manualCompleted: false, updatedAt: iso } }
-      reflections: [],    // [{ id, weekNumber, promptQuestion, content, moodTag, createdAt, updatedAt }]
-      evidence: [],       // [{ id, weekNumber, title, url, category, notes, createdAt, updatedAt }]
-      readingStatuses: {}, // { "book-psychology-2e": "reading" | "completed" | "want_to_read" }
+      weeklyProgress: {},     // { "1": { completedTasks: ["w1-t1"], manualCompleted: false, updatedAt: iso } }
+      weeklyCommitments: {},  // { "1": { weekNumber: 1, targetHours: 5, actualHours: 0, targetTasks: 5, focusSkill, weeklyObjective, createdAt, updatedAt } }
+      weeklyReviews: {},      // { "1": { weekNumber: 1, achievedGoals, incompleteTasks, challenges, skillsDeveloped, improvements, nextWeekCommitment, createdAt, updatedAt } }
+      dailyCheckins: [],      // [{ id, checkinDate: "YYYY-MM-DD", weekNumber, learningTopic, tasksWorked, durationMinutes, whatLearned, challenges, nextAction, createdAt, updatedAt }]
+      reflections: [],        // [{ id, weekNumber, promptQuestion, content, moodTag, createdAt, updatedAt }]
+      evidence: [],           // [{ id, weekNumber, title, url, category, notes, createdAt, updatedAt }]
+      readingStatuses: {},    // { "book-psychology-2e": "reading" | "completed" | "want_to_read" }
       lastUpdated: now
     };
+  }
+
+  function isValidDateString(value) {
+    if (typeof value !== 'string') return false;
+    return /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+  }
+
+  function getTodayDateString() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
   }
 
   function clampWeek(weekNum) {
@@ -263,6 +291,93 @@
       }
     }
 
+    if (raw.weeklyCommitments && typeof raw.weeklyCommitments === 'object') {
+      for (const [weekKey, entry] of Object.entries(raw.weeklyCommitments)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const weekNum = clampWeek(entry.weekNumber || weekKey);
+        const key = String(weekNum);
+        const rawTargetHours = Number(entry.targetHours);
+        const rawActualHours = Number(entry.actualHours);
+        const rawTargetTasks = Number(entry.targetTasks);
+        base.weeklyCommitments[key] = {
+          weekNumber: weekNum,
+          targetHours:
+            Number.isFinite(rawTargetHours) && rawTargetHours > 0
+              ? Math.min(40, Math.round(rawTargetHours * 10) / 10)
+              : 5,
+          actualHours:
+            Number.isFinite(rawActualHours) && rawActualHours >= 0
+              ? Math.min(100, Math.round(rawActualHours * 10) / 10)
+              : 0,
+          targetTasks:
+            Number.isFinite(rawTargetTasks) && rawTargetTasks >= 1
+              ? Math.min(20, Math.round(rawTargetTasks))
+              : 5,
+          focusSkill:
+            typeof entry.focusSkill === 'string' && entry.focusSkill.trim()
+              ? entry.focusSkill.trim().slice(0, 100)
+              : PSYCHOLOGY_FOCUS_SKILLS[0],
+          weeklyObjective:
+            typeof entry.weeklyObjective === 'string' ? entry.weeklyObjective.trim().slice(0, 400) : '',
+          createdAt: typeof entry.createdAt === 'string' ? entry.createdAt : base.lastUpdated,
+          updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : base.lastUpdated
+        };
+      }
+    }
+
+    if (Array.isArray(raw.dailyCheckins)) {
+      // Deduplicate by checkinDate (latest entry wins so same-date duplicates never accumulate)
+      const byDate = new Map();
+      for (const c of raw.dailyCheckins) {
+        if (!c || typeof c !== 'object' || !isValidDateString(c.checkinDate)) continue;
+        const topic = typeof c.learningTopic === 'string' ? c.learningTopic.trim() : '';
+        const learned = typeof c.whatLearned === 'string' ? c.whatLearned.trim() : '';
+        if (!topic || !learned) continue;
+        const minsRaw = Number(c.durationMinutes);
+        const durationMinutes =
+          Number.isFinite(minsRaw) && minsRaw >= 1 ? Math.min(1440, Math.round(minsRaw)) : 30;
+        const dateStr = c.checkinDate.trim();
+        byDate.set(dateStr, {
+          id: typeof c.id === 'string' && c.id ? c.id : generateId('chk'),
+          checkinDate: dateStr,
+          weekNumber:
+            c.weekNumber === null || c.weekNumber === undefined || c.weekNumber === ''
+              ? null
+              : clampWeek(c.weekNumber),
+          learningTopic: topic.slice(0, 180),
+          tasksWorked: typeof c.tasksWorked === 'string' ? c.tasksWorked.trim().slice(0, 600) : '',
+          durationMinutes,
+          whatLearned: learned.slice(0, 1500),
+          challenges: typeof c.challenges === 'string' ? c.challenges.trim().slice(0, 800) : '',
+          nextAction: typeof c.nextAction === 'string' ? c.nextAction.trim().slice(0, 400) : '',
+          createdAt: typeof c.createdAt === 'string' ? c.createdAt : base.lastUpdated,
+          updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : base.lastUpdated
+        });
+      }
+      base.dailyCheckins = Array.from(byDate.values()).sort((a, b) =>
+        b.checkinDate.localeCompare(a.checkinDate)
+      );
+    }
+
+    if (raw.weeklyReviews && typeof raw.weeklyReviews === 'object') {
+      for (const [weekKey, entry] of Object.entries(raw.weeklyReviews)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const weekNum = clampWeek(entry.weekNumber || weekKey);
+        const key = String(weekNum);
+        base.weeklyReviews[key] = {
+          weekNumber: weekNum,
+          achievedGoals: typeof entry.achievedGoals === 'string' ? entry.achievedGoals.trim().slice(0, 1500) : '',
+          incompleteTasks: typeof entry.incompleteTasks === 'string' ? entry.incompleteTasks.trim().slice(0, 1500) : '',
+          challenges: typeof entry.challenges === 'string' ? entry.challenges.trim().slice(0, 1500) : '',
+          skillsDeveloped: typeof entry.skillsDeveloped === 'string' ? entry.skillsDeveloped.trim().slice(0, 1500) : '',
+          improvements: typeof entry.improvements === 'string' ? entry.improvements.trim().slice(0, 1500) : '',
+          nextWeekCommitment: typeof entry.nextWeekCommitment === 'string' ? entry.nextWeekCommitment.trim().slice(0, 1000) : '',
+          createdAt: typeof entry.createdAt === 'string' ? entry.createdAt : base.lastUpdated,
+          updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : base.lastUpdated
+        };
+      }
+    }
+
     base.lastUpdated = typeof raw.lastUpdated === 'string' ? raw.lastUpdated : new Date().toISOString();
     return base;
   }
@@ -276,6 +391,9 @@
     }
     const hasRecognizedKey =
       'weeklyProgress' in payload ||
+      'weeklyCommitments' in payload ||
+      'weeklyReviews' in payload ||
+      'dailyCheckins' in payload ||
       'reflections' in payload ||
       'evidence' in payload ||
       'profile' in payload;
@@ -288,6 +406,485 @@
     const normalized = normalizeState(payload, modules);
     normalized.lastUpdated = new Date().toISOString();
     return { ok: true, state: normalized };
+  }
+
+  /**
+   * Builds real-data dashboard insights: completed/pending/overdue tasks,
+   * upcoming weekly milestones/deadlines, weekly goals, recent activity,
+   * and progress-driven motivational guidance.
+   */
+  function calculateDashboardInsights(state, modules) {
+    const safeState = state || createDefaultState();
+    const safeModules = modules || [];
+    const stats = calculateOverallStats(safeState, safeModules);
+
+    const activeMod = safeModules.find((m) => m.week === stats.activeWeek) || safeModules[0];
+    const activeWeekStats = stats.weekStats.find((w) => w.week === activeMod.week);
+
+    const completedCount = stats.completedTasks;
+    const pendingCount = Math.max(0, stats.totalTasks - stats.completedTasks);
+
+    // Pending tasks in the current active week
+    const activeDoneSet = new Set(activeWeekStats ? activeWeekStats.completedTaskIds : []);
+    const activePendingTasks = (activeMod ? activeMod.tasks : [])
+      .filter((t) => !activeDoneSet.has(t.id))
+      .map((t) => ({
+        week: activeMod.week,
+        weekTitle: activeMod.title,
+        taskId: t.id,
+        label: t.label,
+        duration: t.duration
+      }));
+
+    // Overdue tasks: uncompleted tasks from earlier weeks before the user's current week
+    const overdueTasks = [];
+    for (const mod of safeModules) {
+      if (mod.week >= stats.activeWeek) continue;
+      const wStat = stats.weekStats.find((w) => w.week === mod.week);
+      const doneSet = new Set(wStat ? wStat.completedTaskIds : []);
+      for (const task of mod.tasks || []) {
+        if (!doneSet.has(task.id)) {
+          overdueTasks.push({
+            week: mod.week,
+            weekTitle: mod.title,
+            taskId: task.id,
+            label: task.label,
+            duration: task.duration
+          });
+        }
+      }
+    }
+
+    // Upcoming deadlines / module milestones derived from real incomplete modules
+    const upcomingDeadlines = [];
+    for (const mod of safeModules) {
+      if (mod.week < stats.activeWeek) continue;
+      const wStat = stats.weekStats.find((w) => w.week === mod.week);
+      if (!wStat || wStat.isCompleted) continue;
+      const remaining = Math.max(0, wStat.totalTasks - wStat.completedCount);
+      let badge = 'Upcoming Module';
+      if (mod.week === stats.activeWeek) {
+        badge = 'Current Week Target';
+      } else if (mod.week === 12) {
+        badge = 'Final Portfolio';
+      } else if (mod.week === stats.activeWeek + 1) {
+        badge = 'Next Week';
+      }
+      upcomingDeadlines.push({
+        week: mod.week,
+        title: mod.title,
+        estimatedHours: mod.estimatedHours,
+        remainingTasks: remaining,
+        totalTasks: wStat.totalTasks,
+        deliverables: mod.deliverables || [],
+        badge
+      });
+      if (upcomingDeadlines.length >= 3) break;
+    }
+
+    // Recent learning activity timeline from actual saved timestamps
+    const activity = [];
+    const wp = safeState.weeklyProgress || {};
+    for (const [weekKey, entry] of Object.entries(wp)) {
+      if (!entry || !entry.updatedAt) continue;
+      const weekNum = clampWeek(weekKey);
+      const mod = safeModules.find((m) => m.week === weekNum);
+      const wStat = stats.weekStats.find((w) => w.week === weekNum);
+      if (!mod || !wStat) continue;
+      if (wStat.completedCount === 0 && !wStat.manualCompleted) continue;
+      activity.push({
+        type: 'task',
+        badge: wStat.isCompleted ? 'Week Completed' : 'Checklist Progress',
+        title: `Week ${mod.week}: ${mod.title}`,
+        detail: `${wStat.completedCount} of ${wStat.totalTasks} tasks completed`,
+        timestamp: entry.updatedAt,
+        nav: 'module',
+        week: mod.week
+      });
+    }
+
+    for (const r of safeState.reflections || []) {
+      activity.push({
+        type: 'reflection',
+        badge: 'Reflection',
+        title: r.promptQuestion || 'Personal Reflection',
+        detail: r.weekNumber ? `Week ${r.weekNumber} · ${r.moodTag || 'Reflective'}` : `General · ${r.moodTag || 'Reflective'}`,
+        timestamp: r.updatedAt || r.createdAt,
+        nav: 'journal',
+        week: r.weekNumber || null
+      });
+    }
+
+    for (const e of safeState.evidence || []) {
+      activity.push({
+        type: 'evidence',
+        badge: 'Evidence Added',
+        title: e.title,
+        detail: `Week ${e.weekNumber} · ${e.category || 'Study Notes'}`,
+        timestamp: e.updatedAt || e.createdAt,
+        nav: 'evidence',
+        week: e.weekNumber
+      });
+    }
+
+    for (const [weekKey, c] of Object.entries(safeState.weeklyCommitments || {})) {
+      if (!c || !c.updatedAt) continue;
+      const weekNum = clampWeek(c.weekNumber || weekKey);
+      activity.push({
+        type: 'commitment',
+        badge: 'Weekly Commitment',
+        title: `Week ${weekNum}: ${c.focusSkill || 'Learning Focus'}`,
+        detail: `${c.actualHours || 0}/${c.targetHours || 5} hrs target`,
+        timestamp: c.updatedAt,
+        nav: 'commitments',
+        week: weekNum
+      });
+    }
+
+    for (const d of safeState.dailyCheckins || []) {
+      activity.push({
+        type: 'checkin',
+        badge: 'Daily Check-in',
+        title: d.learningTopic,
+        detail: `${d.checkinDate} · ${d.durationMinutes} min`,
+        timestamp: d.updatedAt || d.createdAt,
+        nav: 'checkins',
+        week: d.weekNumber || null
+      });
+    }
+
+    for (const [weekKey, rev] of Object.entries(safeState.weeklyReviews || {})) {
+      if (!rev || !rev.updatedAt) continue;
+      const weekNum = clampWeek(rev.weekNumber || weekKey);
+      const mod = safeModules.find((m) => m.week === weekNum);
+      activity.push({
+        type: 'review',
+        badge: 'Weekly Review',
+        title: `Week ${weekNum}${mod ? `: ${mod.title}` : ''}`,
+        detail: rev.nextWeekCommitment ? `Next: ${rev.nextWeekCommitment.slice(0, 48)}` : 'End-of-week accountability review',
+        timestamp: rev.updatedAt,
+        nav: 'reviews',
+        week: weekNum
+      });
+    }
+
+    activity.sort((a, b) => {
+      const ta = Date.parse(a.timestamp) || 0;
+      const tb = Date.parse(b.timestamp) || 0;
+      return tb - ta;
+    });
+    const recentActivity = activity.slice(0, 6);
+
+    // Progress-based motivational message
+    let motivation;
+    if (completedCount === 0 && (safeState.reflections || []).length === 0) {
+      motivation = {
+        tag: 'begin gently',
+        headline: 'Every psychologist begins with curiosity and a first page.',
+        message: `Start with your first task in Week ${activeMod.week} (${activeMod.title}) — even 45 calm minutes builds lasting momentum.`
+      };
+    } else if (stats.overallPercentage >= 100) {
+      motivation = {
+        tag: 'programme complete',
+        headline: 'You completed all 12 weeks of Psychology SkillTrack!',
+        message: `You finished ${completedCount} study tasks and recorded ${(safeState.reflections || []).length} reflections. Review your portfolio and export a backup anytime.`
+      };
+    } else if (stats.overallPercentage >= 75) {
+      motivation = {
+        tag: 'final chapter ahead',
+        headline: `Strong momentum — ${stats.overallPercentage}% of your journey is complete.`,
+        message: `With ${stats.completedWeeks} of 12 modules done and only ${pendingCount} tasks remaining, your final psychology portfolio is well within reach.`
+      };
+    } else if (stats.overallPercentage >= 50) {
+      motivation = {
+        tag: 'halfway milestone',
+        headline: `Past the halfway mark at ${stats.overallPercentage}% overall progress.`,
+        message: `You have completed ${completedCount} tasks across ${stats.completedWeeks} finished modules. Keep pairing reading with reflection.`
+      };
+    } else if (stats.overallPercentage >= 25) {
+      motivation = {
+        tag: 'steady rhythm',
+        headline: `Your foundations are taking root — ${stats.overallPercentage}% complete.`,
+        message: `${completedCount} tasks completed so far. Staying consistent with 4–6 hours a week turns new concepts into real skill.`
+      };
+    } else {
+      motivation = {
+        tag: 'building momentum',
+        headline: `Great start — ${completedCount} ${completedCount === 1 ? 'task' : 'tasks'} completed.`,
+        message: `You are focusing on Week ${activeMod.week}: ${activeMod.title}. Small, focused study sessions compound week by week.`
+      };
+    }
+
+    if (overdueTasks.length > 0 && stats.overallPercentage < 100) {
+      motivation.extraNote = `You have ${overdueTasks.length} earlier-week ${overdueTasks.length === 1 ? 'task' : 'tasks'} still open — revisit them whenever you have a quiet study block.`;
+    } else {
+      motivation.extraNote = '';
+    }
+
+    return {
+      stats,
+      activeMod,
+      activeWeekStats,
+      completedCount,
+      pendingCount,
+      activePendingTasks,
+      overdueTasks,
+      upcomingDeadlines,
+      recentActivity,
+      motivation,
+      weeklyGoals: {
+        week: activeMod.week,
+        weekTitle: activeMod.title,
+        estimatedHours: activeMod.estimatedHours,
+        objectives: activeMod.objectives || [],
+        personalGoal: safeState.profile.learningGoal
+      }
+    };
+  }
+
+  /**
+   * Computes target vs. actual commitment progress for a single week.
+   * Integrates directly with real completed task counts from weekStats.
+   */
+  function calculateCommitmentStats(commitment, weekStats, activeWeek) {
+    const completedTasks = weekStats ? weekStats.completedCount : 0;
+    const totalModuleTasks = weekStats ? weekStats.totalTasks : 5;
+    const weekNumber = weekStats ? weekStats.week : (commitment ? commitment.weekNumber : 1);
+
+    if (!commitment) {
+      return {
+        hasCommitment: false,
+        weekNumber,
+        targetHours: 5,
+        actualHours: 0,
+        targetTasks: totalModuleTasks,
+        completedTasks,
+        focusSkill: PSYCHOLOGY_FOCUS_SKILLS[0],
+        weeklyObjective: '',
+        hoursPercentage: 0,
+        tasksPercentage: totalModuleTasks > 0 ? Math.round((completedTasks / totalModuleTasks) * 100) : 0,
+        achievementPercentage: 0,
+        status: 'No Target Set',
+        statusTone: 'neutral',
+        updatedAt: null
+      };
+    }
+
+    const targetHours = Number(commitment.targetHours) > 0 ? Number(commitment.targetHours) : 5;
+    const actualHours = Number(commitment.actualHours) >= 0 ? Number(commitment.actualHours) : 0;
+    const targetTasks = Number(commitment.targetTasks) >= 1 ? Number(commitment.targetTasks) : totalModuleTasks;
+
+    const hoursRatio = Math.min(1, actualHours / targetHours);
+    const tasksRatio = Math.min(1, completedTasks / targetTasks);
+
+    const hoursPercentage = Math.round(hoursRatio * 100);
+    const tasksPercentage = Math.round(tasksRatio * 100);
+    const achievementPercentage = Math.round(((hoursRatio + tasksRatio) / 2) * 100);
+
+    let status = 'Needs Attention';
+    let statusTone = 'warning';
+
+    if (completedTasks >= targetTasks && actualHours >= targetHours) {
+      status = 'Goal Achieved';
+      statusTone = 'success';
+    } else if (weekNumber < clampWeek(activeWeek)) {
+      status = 'Needs Attention';
+      statusTone = 'warning';
+    } else if (achievementPercentage >= 40) {
+      status = 'On Track';
+      statusTone = 'info';
+    } else {
+      status = 'Needs Attention';
+      statusTone = 'warning';
+    }
+
+    return {
+      hasCommitment: true,
+      weekNumber,
+      targetHours,
+      actualHours,
+      targetTasks,
+      completedTasks,
+      focusSkill: commitment.focusSkill || PSYCHOLOGY_FOCUS_SKILLS[0],
+      weeklyObjective: commitment.weeklyObjective || '',
+      hoursPercentage,
+      tasksPercentage,
+      achievementPercentage,
+      status,
+      statusTone,
+      updatedAt: commitment.updatedAt || null
+    };
+  }
+
+  function calculateAllCommitmentsSummary(state, modules) {
+    const safeState = state || createDefaultState();
+    const stats = calculateOverallStats(safeState, modules);
+    const commitmentsMap = safeState.weeklyCommitments || {};
+
+    const perWeek = (modules || []).map((mod) => {
+      const wStat = stats.weekStats.find((w) => w.week === mod.week);
+      const entry = commitmentsMap[String(mod.week)] || commitmentsMap[mod.week] || null;
+      return {
+        ...calculateCommitmentStats(entry, wStat, stats.activeWeek),
+        weekTitle: mod.title,
+        totalModuleTasks: mod.tasks.length
+      };
+    });
+
+    const activeList = perWeek.filter((c) => c.hasCommitment);
+    const achievedCount = activeList.filter((c) => c.status === 'Goal Achieved').length;
+    const onTrackCount = activeList.filter((c) => c.status === 'On Track').length;
+    const attentionCount = activeList.filter((c) => c.status === 'Needs Attention').length;
+
+    return {
+      perWeek,
+      totalCommitments: activeList.length,
+      achievedCount,
+      onTrackCount,
+      attentionCount,
+      currentCommitment: perWeek.find((c) => c.weekNumber === stats.activeWeek) || perWeek[0]
+    };
+  }
+
+  /**
+   * Upserts a daily check-in by checkinDate so a user never gets duplicate entries for the same date.
+   */
+  function upsertDailyCheckinInList(existingList, entry) {
+    const list = Array.isArray(existingList) ? existingList.slice() : [];
+    const idx = list.findIndex((item) => item.checkinDate === entry.checkinDate);
+    if (idx >= 0) {
+      list[idx] = {
+        ...list[idx],
+        ...entry,
+        id: list[idx].id || entry.id,
+        createdAt: list[idx].createdAt || entry.createdAt
+      };
+    } else {
+      list.push(entry);
+    }
+    return list.sort((a, b) => b.checkinDate.localeCompare(a.checkinDate));
+  }
+
+  function calculateDailyCheckinsSummary(checkins) {
+    const list = Array.isArray(checkins) ? checkins : [];
+    const totalMinutes = list.reduce((sum, c) => sum + (Number(c.durationMinutes) || 0), 0);
+    const today = getTodayDateString();
+    const todayEntry = list.find((c) => c.checkinDate === today) || null;
+    return {
+      totalCheckins: list.length,
+      totalMinutes,
+      totalHours: Math.round((totalMinutes / 60) * 10) / 10,
+      hasTodayCheckin: Boolean(todayEntry),
+      todayEntry
+    };
+  }
+
+  /**
+   * Computes a comprehensive, zero-fake-data Accountability Scorecard
+   * combining real task progress, weekly commitments, and daily check-ins.
+   * Returns null for percentages/targets when underlying data is not set.
+   */
+  function calculateAccountabilityScorecard(state, modules) {
+    const safeState = state || createDefaultState();
+    const safeModules = modules || [];
+    const insights = calculateDashboardInsights(safeState, safeModules);
+    const commSummary = calculateAllCommitmentsSummary(safeState, safeModules);
+    const checkins = Array.isArray(safeState.dailyCheckins) ? safeState.dailyCheckins : [];
+    const checkinsSummary = calculateDailyCheckinsSummary(checkins);
+
+    // Group daily check-ins by module week
+    const checkinsByWeek = {};
+    for (const c of checkins) {
+      if (c.weekNumber === null || c.weekNumber === undefined) continue;
+      const key = String(clampWeek(c.weekNumber));
+      if (!checkinsByWeek[key]) {
+        checkinsByWeek[key] = { count: 0, minutes: 0 };
+      }
+      checkinsByWeek[key].count += 1;
+      checkinsByWeek[key].minutes += Number(c.durationMinutes) || 0;
+    }
+
+    const weeklySummaries = safeModules.map((mod) => {
+      const wStat = insights.stats.weekStats.find((w) => w.week === mod.week);
+      const comm = commSummary.perWeek.find((c) => c.weekNumber === mod.week);
+      const chk = checkinsByWeek[String(mod.week)] || { count: 0, minutes: 0 };
+      const checkinHours = Math.round((chk.minutes / 60) * 10) / 10;
+      const hasCommitment = Boolean(comm && comm.hasCommitment);
+      const commitmentHours = hasCommitment ? comm.actualHours : 0;
+      // Avoid double-counting: use whichever recorded total is higher for that week
+      const loggedHours = hasCommitment ? Math.max(commitmentHours, checkinHours) : checkinHours;
+
+      return {
+        week: mod.week,
+        title: mod.title,
+        completedTasks: wStat ? wStat.completedCount : 0,
+        totalTasks: wStat ? wStat.totalTasks : mod.tasks.length,
+        taskPercentage: wStat ? wStat.percentage : 0,
+        moduleStatus: wStat ? wStat.status : 'not_started',
+        hasCommitment,
+        targetHours: hasCommitment ? comm.targetHours : null,
+        commitmentHours: hasCommitment ? commitmentHours : null,
+        checkinCount: chk.count,
+        checkinMinutes: chk.minutes,
+        checkinHours,
+        loggedHours,
+        targetTasks: hasCommitment ? comm.targetTasks : null,
+        achievementPercentage: hasCommitment ? comm.achievementPercentage : null,
+        commitmentStatus: comm ? comm.status : 'No Target Set',
+        commitmentTone: comm ? comm.statusTone : 'neutral',
+        isActiveWeek: mod.week === insights.activeMod.week
+      };
+    });
+
+    const activeSummary =
+      weeklySummaries.find((w) => w.week === insights.activeMod.week) || weeklySummaries[0];
+
+    const withCommitments = weeklySummaries.filter((w) => w.hasCommitment);
+    const commitmentCompletionRate =
+      withCommitments.length > 0
+        ? Math.round((commSummary.achievedCount / withCommitments.length) * 100)
+        : null;
+    const averageCommitmentAchievement =
+      withCommitments.length > 0
+        ? Math.round(
+            withCommitments.reduce((sum, w) => sum + (w.achievementPercentage || 0), 0) /
+              withCommitments.length
+          )
+        : null;
+
+    const totalLoggedHours = Math.round(
+      weeklySummaries.reduce((sum, w) => sum + w.loggedHours, 0) * 10
+    ) / 10;
+
+    return {
+      activeWeek: insights.activeMod.week,
+      activeWeekTitle: insights.activeMod.title,
+      totalTasks: insights.stats.totalTasks,
+      completedTasks: insights.completedCount,
+      pendingTasks: insights.pendingCount,
+      overdueTasks: insights.overdueTasks,
+      overdueCount: insights.overdueTasks.length,
+      overallTaskPercentage: insights.stats.overallPercentage,
+      completedWeeks: insights.stats.completedWeeks,
+      currentWeekHours: activeSummary ? activeSummary.loggedHours : 0,
+      currentWeekTargetHours: activeSummary ? activeSummary.targetHours : null,
+      currentWeekCommitmentStatus: activeSummary ? activeSummary.commitmentStatus : 'No Target Set',
+      currentWeekCommitmentTone: activeSummary ? activeSummary.commitmentTone : 'neutral',
+      commitmentsSet: withCommitments.length,
+      commitmentsAchieved: commSummary.achievedCount,
+      commitmentsOnTrack: commSummary.onTrackCount,
+      commitmentsAttention: commSummary.attentionCount,
+      commitmentCompletionRate,
+      averageCommitmentAchievement,
+      totalCheckins: checkinsSummary.totalCheckins,
+      totalCheckinMinutes: checkinsSummary.totalMinutes,
+      totalCheckinHours: checkinsSummary.totalHours,
+      totalLoggedHours,
+      hasTodayCheckin: checkinsSummary.hasTodayCheckin,
+      weeklySummaries,
+      recentCheckins: checkins.slice(0, 5),
+      recentActivity: insights.recentActivity
+    };
   }
 
   function formatTimestamp(iso) {
@@ -304,12 +901,21 @@
   }
 
   SkillTrack.Progress = {
+    PSYCHOLOGY_FOCUS_SKILLS,
     generateId,
     createDefaultState,
+    isValidDateString,
+    getTodayDateString,
     clampWeek,
     isValidHttpUrl,
     calculateWeekStats,
     calculateOverallStats,
+    calculateDashboardInsights,
+    calculateCommitmentStats,
+    calculateAllCommitmentsSummary,
+    upsertDailyCheckinInList,
+    calculateDailyCheckinsSummary,
+    calculateAccountabilityScorecard,
     normalizeState,
     validateImportPayload,
     formatTimestamp

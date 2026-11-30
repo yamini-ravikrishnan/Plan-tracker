@@ -16,6 +16,10 @@
     dashboard: 'Learning Dashboard',
     curriculum: '12-Week Psychology Plan',
     module: 'Weekly Learning Module',
+    commitments: 'Weekly Commitments & Targets',
+    accountability: 'Accountability Scorecard',
+    checkins: 'Daily Accountability Check-in',
+    reviews: 'Weekly Accountability Reviews',
     journal: 'Personal Reflection Journal',
     library: 'Psychology Reading Library',
     evidence: 'Evidence & Assignments Vault',
@@ -31,6 +35,14 @@
     filters: {
       curriculumQuery: '',
       curriculumStatus: 'all',
+      commitmentWeek: 1,
+      commitmentStatus: 'all',
+      checkinDate: Progress.getTodayDateString(),
+      checkinQuery: '',
+      checkinWeek: 'all',
+      checkinFormWeek: 1,
+      reviewWeek: 1,
+      reviewHistoryWeek: 'all',
       journalQuery: '',
       journalWeek: 'all',
       journalFormWeek: 1,
@@ -46,16 +58,43 @@
 
   // DOM References
   let els = {};
+  let lastFocusedBeforeModal = null;
 
   function showToast(message, type) {
     if (!els.toastRegion) return;
     const toast = document.createElement('div');
     toast.className = `toast ${type ? `is-${type}` : ''}`;
-    toast.innerHTML = `<span>${Renderers.escapeHtml(message)}</span>`;
-    els.toastRegion.appendChild(toast);
-    setTimeout(() => {
+    toast.setAttribute('role', 'status');
+    toast.innerHTML = `
+      <span>${Renderers.escapeHtml(message)}</span>
+      <button type="button" class="toast-close" aria-label="Dismiss notification">✕</button>
+    `;
+    const timer = setTimeout(() => {
       toast.remove();
-    }, 3400);
+    }, 3800);
+    toast.querySelector('.toast-close').addEventListener('click', () => {
+      clearTimeout(timer);
+      toast.remove();
+    });
+    els.toastRegion.appendChild(toast);
+  }
+
+  function setAuthFeedback(message, kind) {
+    if (!els.authFeedback) return;
+    els.authFeedback.className = 'auth-feedback';
+    if (!message) {
+      els.authFeedback.innerHTML = '';
+      return;
+    }
+    els.authFeedback.classList.add('is-visible');
+    if (kind === 'error') els.authFeedback.classList.add('is-error');
+    if (kind === 'success') els.authFeedback.classList.add('is-success');
+    if (kind === 'loading') {
+      els.authFeedback.classList.add('is-loading');
+      els.authFeedback.innerHTML = `<span class="spinner" aria-hidden="true"></span><span>${Renderers.escapeHtml(message)}</span>`;
+      return;
+    }
+    els.authFeedback.textContent = message;
   }
 
   function setSyncIndicator(statusText, mode) {
@@ -73,6 +112,18 @@
     if (els.navOverallPill) els.navOverallPill.textContent = `${stats.overallPercentage}%`;
     if (els.navWeeksPill) els.navWeeksPill.textContent = `${stats.completedWeeks}/12`;
     if (els.navCurrentWeekPill) els.navCurrentWeekPill.textContent = `W${stats.activeWeek}`;
+    if (els.navCommitmentsPill) {
+      els.navCommitmentsPill.textContent = `${Object.keys(appState.data.weeklyCommitments || {}).length}/12`;
+    }
+    if (els.navScorecardPill) {
+      els.navScorecardPill.textContent = `${stats.overallPercentage}%`;
+    }
+    if (els.navCheckinsPill) {
+      els.navCheckinsPill.textContent = String((appState.data.dailyCheckins || []).length);
+    }
+    if (els.navReviewsPill) {
+      els.navReviewsPill.textContent = `${Object.keys(appState.data.weeklyReviews || {}).length}/12`;
+    }
     if (els.navJournalPill) els.navJournalPill.textContent = String(appState.data.reflections.length);
     if (els.navEvidencePill) els.navEvidencePill.textContent = String(appState.data.evidence.length);
     if (els.topbarLastUpdated) {
@@ -122,6 +173,10 @@
       if (appState.activeView === 'dashboard') panel.innerHTML = Renderers.renderDashboard(ctx);
       if (appState.activeView === 'curriculum') panel.innerHTML = Renderers.renderCurriculum(ctx);
       if (appState.activeView === 'module') panel.innerHTML = Renderers.renderModuleDetail(ctx);
+      if (appState.activeView === 'commitments') panel.innerHTML = Renderers.renderCommitments(ctx);
+      if (appState.activeView === 'accountability') panel.innerHTML = Renderers.renderAccountability(ctx);
+      if (appState.activeView === 'checkins') panel.innerHTML = Renderers.renderCheckins(ctx);
+      if (appState.activeView === 'reviews') panel.innerHTML = Renderers.renderReviews(ctx);
       if (appState.activeView === 'journal') panel.innerHTML = Renderers.renderJournal(ctx);
       if (appState.activeView === 'library') panel.innerHTML = Renderers.renderLibrary(ctx);
       if (appState.activeView === 'evidence') panel.innerHTML = Renderers.renderEvidence(ctx);
@@ -155,7 +210,13 @@
     });
 
     document.querySelectorAll('[data-nav]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.getAttribute('data-nav') === viewName);
+      const isActive = btn.getAttribute('data-nav') === viewName;
+      btn.classList.toggle('is-active', isActive);
+      if (isActive) {
+        btn.setAttribute('aria-current', 'page');
+      } else {
+        btn.removeAttribute('aria-current');
+      }
     });
 
     if (els.topbarTitle) {
@@ -173,11 +234,13 @@
   function openMobileDrawer() {
     els.sidebar.classList.add('is-open');
     els.sidebarBackdrop.classList.add('is-open');
+    if (els.mobileMenuBtn) els.mobileMenuBtn.setAttribute('aria-expanded', 'true');
   }
 
   function closeMobileDrawer() {
     els.sidebar.classList.remove('is-open');
     els.sidebarBackdrop.classList.remove('is-open');
+    if (els.mobileMenuBtn) els.mobileMenuBtn.setAttribute('aria-expanded', 'false');
   }
 
   /* ========================================================================
@@ -404,6 +467,182 @@
     }
   }
 
+  async function saveWeeklyCommitment(payload) {
+    const weekNum = Progress.clampWeek(payload.weekNumber);
+    const key = String(weekNum);
+    const now = new Date().toISOString();
+    const existing = (appState.data.weeklyCommitments || {})[key];
+
+    const entry = {
+      weekNumber: weekNum,
+      targetHours: Math.min(40, Math.max(0.5, Math.round(Number(payload.targetHours) * 10) / 10)),
+      actualHours: Math.min(100, Math.max(0, Math.round(Number(payload.actualHours) * 10) / 10)),
+      targetTasks: Math.min(20, Math.max(1, Math.round(Number(payload.targetTasks)))),
+      focusSkill: payload.focusSkill || Progress.PSYCHOLOGY_FOCUS_SKILLS[0],
+      weeklyObjective: (payload.weeklyObjective || '').trim(),
+      createdAt: existing ? existing.createdAt : now,
+      updatedAt: now
+    };
+
+    appState.data.weeklyCommitments = appState.data.weeklyCommitments || {};
+    appState.data.weeklyCommitments[key] = entry;
+    appState.filters.commitmentWeek = weekNum;
+    renderActiveView();
+    showToast(`Week ${weekNum} commitment saved.`, 'success');
+
+    try {
+      const res = await Storage.upsertCommitment(appState.user, entry, appState.data);
+      if (res && res.migrationPending) {
+        showToast('Saved locally. Run SQL migration 002 in Supabase to sync commitments.', 'error');
+      }
+      updateChrome();
+    } catch (err) {
+      showToast(`Cloud save error: ${err.message}`, 'error');
+    }
+  }
+
+  async function addStudyHoursToCommitment(weekNumber, hoursDelta) {
+    const weekNum = Progress.clampWeek(weekNumber);
+    const key = String(weekNum);
+    const existing = (appState.data.weeklyCommitments || {})[key];
+    if (!existing) return;
+
+    const nextHours = Math.min(100, Math.round((Number(existing.actualHours || 0) + Number(hoursDelta)) * 10) / 10);
+    await saveWeeklyCommitment({
+      ...existing,
+      weekNumber: weekNum,
+      actualHours: nextHours
+    });
+  }
+
+  async function removeWeeklyCommitment(weekNumber) {
+    const weekNum = Progress.clampWeek(weekNumber);
+    const key = String(weekNum);
+    if (appState.data.weeklyCommitments) {
+      delete appState.data.weeklyCommitments[key];
+    }
+    renderActiveView();
+    showToast(`Week ${weekNum} commitment removed.`);
+
+    try {
+      await Storage.deleteCommitment(appState.user, weekNum, appState.data);
+      updateChrome();
+    } catch (err) {
+      showToast(`Cloud delete error: ${err.message}`, 'error');
+    }
+  }
+
+  async function saveDailyCheckin(payload) {
+    if (!Progress.isValidDateString(payload.checkinDate)) {
+      showToast('Please choose a valid check-in date.', 'error');
+      return;
+    }
+    const now = new Date().toISOString();
+    const existing = (appState.data.dailyCheckins || []).find(
+      (c) => c.checkinDate === payload.checkinDate
+    );
+    const entry = {
+      id: existing ? existing.id : Progress.generateId('chk'),
+      checkinDate: payload.checkinDate,
+      weekNumber: payload.weekNumber ? Progress.clampWeek(payload.weekNumber) : null,
+      learningTopic: payload.learningTopic.trim(),
+      tasksWorked: (payload.tasksWorked || '').trim(),
+      durationMinutes: Math.min(1440, Math.max(1, Math.round(Number(payload.durationMinutes) || 30))),
+      whatLearned: payload.whatLearned.trim(),
+      challenges: (payload.challenges || '').trim(),
+      nextAction: (payload.nextAction || '').trim(),
+      createdAt: existing ? existing.createdAt : now,
+      updatedAt: now
+    };
+
+    appState.data.dailyCheckins = Progress.upsertDailyCheckinInList(appState.data.dailyCheckins, entry);
+    appState.filters.checkinDate = entry.checkinDate;
+    renderActiveView();
+    showToast(
+      existing
+        ? `Check-in for ${entry.checkinDate} updated!`
+        : `Daily check-in for ${entry.checkinDate} saved!`,
+      'success'
+    );
+
+    try {
+      const res = await Storage.upsertDailyCheckin(appState.user, entry, appState.data);
+      if (res && res.migrationPending) {
+        showToast('Saved locally. Run SQL migration 003 in Supabase to sync check-ins.', 'error');
+      }
+      updateChrome();
+    } catch (err) {
+      showToast(`Cloud save error: ${err.message}`, 'error');
+    }
+  }
+
+  async function removeDailyCheckin(checkinDate) {
+    appState.data.dailyCheckins = (appState.data.dailyCheckins || []).filter(
+      (c) => c.checkinDate !== checkinDate
+    );
+    renderActiveView();
+    showToast(`Check-in for ${checkinDate} deleted.`);
+
+    try {
+      await Storage.deleteDailyCheckin(appState.user, checkinDate, appState.data);
+      updateChrome();
+    } catch (err) {
+      showToast(`Cloud delete error: ${err.message}`, 'error');
+    }
+  }
+
+  async function saveWeeklyReview(payload) {
+    const weekNum = Progress.clampWeek(payload.weekNumber);
+    const key = String(weekNum);
+    const now = new Date().toISOString();
+    const existing = (appState.data.weeklyReviews || {})[key];
+
+    const entry = {
+      weekNumber: weekNum,
+      achievedGoals: (payload.achievedGoals || '').trim(),
+      incompleteTasks: (payload.incompleteTasks || '').trim(),
+      challenges: (payload.challenges || '').trim(),
+      skillsDeveloped: (payload.skillsDeveloped || '').trim(),
+      improvements: (payload.improvements || '').trim(),
+      nextWeekCommitment: (payload.nextWeekCommitment || '').trim(),
+      createdAt: existing ? existing.createdAt : now,
+      updatedAt: now
+    };
+
+    appState.data.weeklyReviews = appState.data.weeklyReviews || {};
+    appState.data.weeklyReviews[key] = entry;
+    appState.filters.reviewWeek = weekNum;
+    renderActiveView();
+    showToast(existing ? `Week ${weekNum} review updated!` : `Week ${weekNum} review saved!`, 'success');
+
+    try {
+      const res = await Storage.upsertWeeklyReview(appState.user, entry, appState.data);
+      if (res && res.migrationPending) {
+        showToast('Saved locally. Run SQL migration 004 in Supabase to sync weekly reviews.', 'error');
+      }
+      updateChrome();
+    } catch (err) {
+      showToast(`Cloud save error: ${err.message}`, 'error');
+    }
+  }
+
+  async function removeWeeklyReview(weekNumber) {
+    const weekNum = Progress.clampWeek(weekNumber);
+    const key = String(weekNum);
+    if (appState.data.weeklyReviews) {
+      delete appState.data.weeklyReviews[key];
+    }
+    renderActiveView();
+    showToast(`Week ${weekNum} review deleted.`);
+
+    try {
+      await Storage.deleteWeeklyReview(appState.user, weekNum, appState.data);
+      updateChrome();
+    } catch (err) {
+      showToast(`Cloud delete error: ${err.message}`, 'error');
+    }
+  }
+
   /* ========================================================================
      EXPORT & IMPORT JSON
      ======================================================================== */
@@ -453,10 +692,13 @@
      ======================================================================== */
 
   function openAuthModal(mode) {
+    if (!els.authModal.classList.contains('is-open')) {
+      lastFocusedBeforeModal = document.activeElement;
+    }
     appState.authMode = mode || 'signin';
     const cfg = Auth.getConfigSummary();
     els.authUnconfiguredNotice.style.display = cfg.configured ? 'none' : 'flex';
-    els.authFeedback.textContent = '';
+    setAuthFeedback('', '');
 
     document.querySelectorAll('[data-auth-tab]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.getAttribute('data-auth-tab') === appState.authMode);
@@ -471,14 +713,28 @@
     if (appState.authMode === 'reset') els.authSubmitBtn.textContent = 'Send Reset Link';
 
     els.authModal.classList.add('is-open');
+    setTimeout(() => {
+      if (appState.authMode === 'signup' && els.authNameInput) {
+        els.authNameInput.focus();
+      } else if (els.authEmailInput) {
+        els.authEmailInput.focus();
+      }
+    }, 30);
   }
 
   function closeAuthModal() {
     els.authModal.classList.remove('is-open');
+    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
+      lastFocusedBeforeModal.focus();
+      lastFocusedBeforeModal = null;
+    }
   }
 
   async function hydrateSessionUser(user) {
     appState.user = user;
+    appState.filters.editingReflectionId = null;
+    appState.filters.editingEvidenceId = null;
+
     if (user) {
       try {
         setSyncIndicator('Syncing from cloud...', 'syncing');
@@ -490,6 +746,7 @@
             cloudData.profile.displayName || guestData.profile.displayName;
           appState.data = guestData;
           await Storage.syncFullStateToCloud(user, appState.data);
+          Storage.clearGuestLocalState();
           showToast('Your local progress was synced to your new cloud account!', 'success');
         } else {
           appState.data = cloudData;
@@ -503,7 +760,12 @@
       appState.data = Storage.readLocalState(null, Modules) || Progress.createDefaultState();
     }
 
-    appState.selectedWeek = Progress.clampWeek(appState.data.profile.currentWeek);
+    const activeWk = Progress.clampWeek(appState.data.profile.currentWeek);
+    appState.selectedWeek = activeWk;
+    appState.filters.commitmentWeek = activeWk;
+    appState.filters.reviewWeek = activeWk;
+    appState.filters.journalFormWeek = activeWk;
+    appState.filters.checkinFormWeek = activeWk;
     renderActiveView();
   }
 
@@ -570,6 +832,83 @@
         return;
       }
 
+      const editCommBtn = e.target.closest('[data-edit-commitment]');
+      if (editCommBtn) {
+        appState.filters.commitmentWeek = Progress.clampWeek(editCommBtn.getAttribute('data-edit-commitment'));
+        navigateTo('commitments');
+        return;
+      }
+
+      const delCommBtn = e.target.closest('[data-delete-commitment]');
+      if (delCommBtn) {
+        removeWeeklyCommitment(Number(delCommBtn.getAttribute('data-delete-commitment')));
+        return;
+      }
+
+      const addHrsBtn = e.target.closest('[data-add-study-hours]');
+      if (addHrsBtn) {
+        addStudyHoursToCommitment(
+          Number(addHrsBtn.getAttribute('data-commitment-week')),
+          Number(addHrsBtn.getAttribute('data-add-study-hours'))
+        );
+        return;
+      }
+
+      const editChkBtn = e.target.closest('[data-edit-checkin]');
+      if (editChkBtn) {
+        appState.filters.checkinDate = editChkBtn.getAttribute('data-edit-checkin');
+        navigateTo('checkins');
+        return;
+      }
+
+      const delChkBtn = e.target.closest('[data-delete-checkin]');
+      if (delChkBtn) {
+        removeDailyCheckin(delChkBtn.getAttribute('data-delete-checkin'));
+        return;
+      }
+
+      const appendTaskBtn = e.target.closest('[data-append-checkin-task]');
+      if (appendTaskBtn) {
+        const area = document.getElementById('checkin-tasks');
+        const label = appendTaskBtn.getAttribute('data-append-checkin-task');
+        if (area && label) {
+          const cur = area.value.trim();
+          if (!cur.includes(label)) {
+            area.value = cur ? `${cur}; ${label}` : label;
+          }
+          area.focus();
+        }
+        return;
+      }
+
+      const editRevBtn = e.target.closest('[data-edit-review]');
+      if (editRevBtn) {
+        appState.filters.reviewWeek = Progress.clampWeek(editRevBtn.getAttribute('data-edit-review'));
+        navigateTo('reviews');
+        return;
+      }
+
+      const delRevBtn = e.target.closest('[data-delete-review]');
+      if (delRevBtn) {
+        removeWeeklyReview(Number(delRevBtn.getAttribute('data-delete-review')));
+        return;
+      }
+
+      if (e.target.id === 'review-autofill-incomplete') {
+        const weekSel = document.getElementById('review-form-week');
+        const weekNum = Progress.clampWeek(weekSel ? weekSel.value : appState.filters.reviewWeek);
+        const mod = Modules.find((m) => m.week === weekNum);
+        const targetArea = document.getElementById('review-incomplete-tasks');
+        if (mod && targetArea) {
+          const wStat = Progress.calculateWeekStats(mod, (appState.data.weeklyProgress || {})[String(weekNum)]);
+          const done = new Set(wStat.completedTaskIds);
+          const openLabels = mod.tasks.filter((t) => !done.has(t.id)).map((t) => `- ${t.label}`);
+          targetArea.value = openLabels.length ? openLabels.join('\n') : 'All checklist tasks completed.';
+          targetArea.focus();
+        }
+        return;
+      }
+
       if (e.target.id === 'journal-cancel-edit') {
         appState.filters.editingReflectionId = null;
         renderActiveView();
@@ -588,9 +927,11 @@
       }
 
       if (e.target.id === 'reset-local-btn') {
-        if (global.confirm('Reset all 12-week tasks, reflections, and evidence? Export a backup first if needed.')) {
+        if (global.confirm('Reset all 12-week tasks, commitments, daily check-ins, reviews, reflections, and evidence? Export a backup first if needed.')) {
           appState.data = Progress.createDefaultState();
           appState.selectedWeek = 1;
+          appState.filters.commitmentWeek = 1;
+          appState.filters.reviewWeek = 1;
           renderActiveView();
           Storage.syncFullStateToCloud(appState.user, appState.data).catch(() => {});
           showToast('Progress reset to a fresh start.');
@@ -699,6 +1040,47 @@
         return;
       }
 
+      if (e.target.id === 'commitment-form-week') {
+        appState.filters.commitmentWeek = Progress.clampWeek(e.target.value);
+        renderActiveView();
+        return;
+      }
+
+      if (e.target.id === 'commitment-status-filter') {
+        appState.filters.commitmentStatus = e.target.value;
+        renderActiveView();
+        return;
+      }
+
+      if (e.target.id === 'checkin-date') {
+        appState.filters.checkinDate = e.target.value;
+        renderActiveView();
+        return;
+      }
+
+      if (e.target.id === 'checkin-week-filter') {
+        appState.filters.checkinWeek = e.target.value;
+        renderActiveView();
+        return;
+      }
+
+      if (e.target.id === 'checkin-week') {
+        appState.filters.checkinFormWeek = e.target.value;
+        return;
+      }
+
+      if (e.target.id === 'review-form-week') {
+        appState.filters.reviewWeek = Progress.clampWeek(e.target.value);
+        renderActiveView();
+        return;
+      }
+
+      if (e.target.id === 'review-history-week-filter') {
+        appState.filters.reviewHistoryWeek = e.target.value;
+        renderActiveView();
+        return;
+      }
+
       if (e.target.id === 'import-json-input' && e.target.files && e.target.files[0]) {
         importBackupFile(e.target.files[0]);
         e.target.value = '';
@@ -718,6 +1100,9 @@
         renderActiveView({ preserveFocus: true });
       } else if (e.target.id === 'evidence-search-input') {
         appState.filters.evidenceQuery = e.target.value;
+        renderActiveView({ preserveFocus: true });
+      } else if (e.target.id === 'checkin-search-input') {
+        appState.filters.checkinQuery = e.target.value;
         renderActiveView({ preserveFocus: true });
       }
     });
@@ -775,6 +1160,49 @@
         return;
       }
 
+      if (e.target.id === 'commitment-form') {
+        e.preventDefault();
+        await saveWeeklyCommitment({
+          weekNumber: Number(document.getElementById('commitment-form-week').value),
+          targetHours: Number(document.getElementById('commitment-target-hours').value),
+          actualHours: Number(document.getElementById('commitment-actual-hours').value),
+          targetTasks: Number(document.getElementById('commitment-target-tasks').value),
+          focusSkill: document.getElementById('commitment-focus-skill').value,
+          weeklyObjective: document.getElementById('commitment-objective').value
+        });
+        return;
+      }
+
+      if (e.target.id === 'checkin-form') {
+        e.preventDefault();
+        const rawWeek = document.getElementById('checkin-week').value;
+        await saveDailyCheckin({
+          checkinDate: document.getElementById('checkin-date').value,
+          weekNumber: rawWeek ? Number(rawWeek) : null,
+          learningTopic: document.getElementById('checkin-topic').value,
+          tasksWorked: document.getElementById('checkin-tasks').value,
+          durationMinutes: Number(document.getElementById('checkin-duration').value),
+          whatLearned: document.getElementById('checkin-learned').value,
+          challenges: document.getElementById('checkin-challenges').value,
+          nextAction: document.getElementById('checkin-next-action').value
+        });
+        return;
+      }
+
+      if (e.target.id === 'weekly-review-form') {
+        e.preventDefault();
+        await saveWeeklyReview({
+          weekNumber: Number(document.getElementById('review-form-week').value),
+          achievedGoals: document.getElementById('review-achieved-goals').value,
+          incompleteTasks: document.getElementById('review-incomplete-tasks').value,
+          challenges: document.getElementById('review-challenges').value,
+          skillsDeveloped: document.getElementById('review-skills-developed').value,
+          improvements: document.getElementById('review-improvements').value,
+          nextWeekCommitment: document.getElementById('review-next-commitment').value
+        });
+        return;
+      }
+
       if (e.target.id === 'profile-form') {
         e.preventDefault();
         appState.data.profile.displayName = document.getElementById('prof-name').value.trim() || 'Psychology Learner';
@@ -799,9 +1227,13 @@
         if (!anon) {
           try {
             const saved = JSON.parse(global.localStorage.getItem(SkillTrack.Config.CUSTOM_SUPABASE_CONFIG_KEY) || '{}');
-            if (saved && saved.anonKey) anon = saved.anonKey;
+            if (saved && saved.anonKey) {
+              anon = saved.anonKey;
+            } else if (SkillTrack.Config.SUPABASE_ANON_KEY) {
+              anon = SkillTrack.Config.SUPABASE_ANON_KEY;
+            }
           } catch (_err) {
-            anon = '';
+            anon = SkillTrack.Config.SUPABASE_ANON_KEY || '';
           }
         }
         try {
@@ -825,6 +1257,17 @@
 
     els.authModal.addEventListener('click', (e) => {
       if (e.target === els.authModal) closeAuthModal();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (els.authModal.classList.contains('is-open')) {
+          closeAuthModal();
+        } else if (els.sidebar.classList.contains('is-open')) {
+          closeMobileDrawer();
+          if (els.mobileMenuBtn) els.mobileMenuBtn.focus();
+        }
+      }
     });
 
     const handleAuthTrigger = () => {
@@ -851,8 +1294,7 @@
     els.authForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!Auth.isConfigured()) {
-        els.authFeedback.style.color = 'var(--status-danger)';
-        els.authFeedback.textContent = 'Connect your Supabase URL and Anon Key in Account & Backup first.';
+        setAuthFeedback('Connect your Supabase URL and Anon Key in Account & Backup first.', 'error');
         return;
       }
 
@@ -861,8 +1303,7 @@
       const displayName = els.authNameInput.value.trim();
 
       els.authSubmitBtn.disabled = true;
-      els.authFeedback.style.color = 'var(--text-secondary)';
-      els.authFeedback.textContent = 'Working...';
+      setAuthFeedback('Connecting to your study account...', 'loading');
 
       try {
         if (appState.authMode === 'signin') {
@@ -877,18 +1318,17 @@
             await hydrateSessionUser(data.user);
             showToast('Account created & signed in!', 'success');
           } else {
-            els.authFeedback.style.color = 'var(--status-success)';
-            els.authFeedback.textContent =
-              'Account created! Check your email inbox to confirm your address, then sign in.';
+            setAuthFeedback(
+              'Account created! Check your email inbox to confirm your address, then sign in.',
+              'success'
+            );
           }
         } else if (appState.authMode === 'reset') {
           await Auth.sendPasswordReset(email);
-          els.authFeedback.style.color = 'var(--status-success)';
-          els.authFeedback.textContent = 'Password reset link sent! Check your email.';
+          setAuthFeedback('Password reset link sent! Check your email.', 'success');
         }
       } catch (err) {
-        els.authFeedback.style.color = 'var(--status-danger)';
-        els.authFeedback.textContent = err.message || 'Authentication error.';
+        setAuthFeedback(err.message || 'Authentication error.', 'error');
       } finally {
         els.authSubmitBtn.disabled = false;
       }
@@ -910,6 +1350,10 @@
       navOverallPill: document.getElementById('nav-overall-pill'),
       navWeeksPill: document.getElementById('nav-weeks-pill'),
       navCurrentWeekPill: document.getElementById('nav-current-week-pill'),
+      navCommitmentsPill: document.getElementById('nav-commitments-pill'),
+      navScorecardPill: document.getElementById('nav-scorecard-pill'),
+      navCheckinsPill: document.getElementById('nav-checkins-pill'),
+      navReviewsPill: document.getElementById('nav-reviews-pill'),
       navJournalPill: document.getElementById('nav-journal-pill'),
       navEvidencePill: document.getElementById('nav-evidence-pill'),
       authModal: document.getElementById('auth-modal'),

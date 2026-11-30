@@ -17,8 +17,8 @@
 
     // Replace these two placeholders with your Supabase Project URL & Anon Key,
     // OR configure them directly inside the app's Settings -> Cloud Connection panel.
-    SUPABASE_URL: '',
-    SUPABASE_ANON_KEY: '',
+    SUPABASE_URL: 'https://yjqfgwgzqvifrbqrtdyq.supabase.co',
+    SUPABASE_ANON_KEY: 'sb_publishable_NOFin320ZQv_i9MU0TE6RA_YjCtsqWZ',
 
     // LocalStorage keys (used for offline/guest fallback & caching)
     STORAGE_KEY: 'psych_skilltrack_state_v1',

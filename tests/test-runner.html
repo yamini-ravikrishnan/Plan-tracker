@@ -39,6 +39,10 @@
   <script src="../js/data/curriculum.js"></script>
   <script src="../js/data/library.js"></script>
   <script src="../js/core/progress.js"></script>
+  <script src="../js/core/auth.js"></script>
+  <script src="../js/core/storage.js"></script>
+  <script src="../js/ui/doodles.js"></script>
+  <script src="../js/ui/renderers.js"></script>
 </head>
 <body>
   <div class="summary">
@@ -139,6 +143,289 @@
           goodImport.state.weeklyProgress['2'].completedTasks.length === 1 &&
           goodImport.state.evidence.length === 1
       );
+
+      // 6. Dashboard real-data insights (pending, overdue, deadlines, activity, motivation)
+      const dashState = P.createDefaultState();
+      dashState.profile.currentWeek = 2;
+      dashState.weeklyProgress['1'] = {
+        completedTasks: ['w1-t1', 'w1-t2'],
+        manualCompleted: false,
+        updatedAt: '2026-11-29T10:00:00.000Z'
+      };
+      dashState.reflections.push({
+        id: 'ref_test_1',
+        weekNumber: 1,
+        promptQuestion: 'Test prompt',
+        content: 'Insightful study note',
+        moodTag: 'Curious',
+        createdAt: '2026-11-30T11:00:00.000Z',
+        updatedAt: '2026-11-30T11:00:00.000Z'
+      });
+      const insights = P.calculateDashboardInsights(dashState, MODULES);
+      assert(
+        'Dashboard insights calculate completed (2), pending (58), and overdue earlier-week tasks (3)',
+        insights.completedCount === 2 &&
+          insights.pendingCount === 58 &&
+          insights.overdueTasks.length === 3 &&
+          insights.upcomingDeadlines.length === 3 &&
+          insights.recentActivity[0].type === 'reflection' &&
+          Boolean(insights.motivation.headline)
+      );
+
+      // 7. Weekly Commitment System calculations & normalization
+      const commState = P.createDefaultState();
+      commState.profile.currentWeek = 2;
+      commState.weeklyProgress['1'] = { completedTasks: ['w1-t1', 'w1-t2', 'w1-t3'], manualCompleted: false };
+      commState.weeklyProgress['2'] = { completedTasks: ['w2-t1', 'w2-t2', 'w2-t3'], manualCompleted: false };
+      commState.weeklyCommitments['1'] = {
+        weekNumber: 1,
+        targetHours: 5,
+        actualHours: 3,
+        targetTasks: 5,
+        focusSkill: 'Foundational Knowledge',
+        weeklyObjective: 'Finish Week 1'
+      };
+      commState.weeklyCommitments['2'] = {
+        weekNumber: 2,
+        targetHours: 4,
+        actualHours: 2,
+        targetTasks: 5,
+        focusSkill: 'Research Literacy',
+        weeklyObjective: 'Build experiment notes'
+      };
+      const commSummary = P.calculateAllCommitmentsSummary(commState, MODULES);
+      const w1Comm = commSummary.perWeek[0];
+      const w2Comm = commSummary.perWeek[1];
+      const w3Comm = commSummary.perWeek[2];
+      assert(
+        'Weekly commitments calculate On Track (Week 2), Needs Attention (past incomplete Week 1), and No Target Set (Week 3)',
+        w1Comm.status === 'Needs Attention' &&
+          w2Comm.status === 'On Track' &&
+          w2Comm.achievementPercentage === 55 &&
+          w3Comm.status === 'No Target Set'
+      );
+
+      // Achieving both hour and task targets produces Goal Achieved (100%)
+      commState.weeklyProgress['2'].completedTasks = MODULES[1].tasks.map((t) => t.id);
+      commState.weeklyCommitments['2'].actualHours = 4;
+      const w2Achieved = P.calculateCommitmentStats(
+        commState.weeklyCommitments['2'],
+        P.calculateWeekStats(MODULES[1], commState.weeklyProgress['2']),
+        2
+      );
+      assert(
+        'Meeting both target hours and target tasks sets status to Goal Achieved (100%)',
+        w2Achieved.status === 'Goal Achieved' && w2Achieved.achievementPercentage === 100
+      );
+
+      // 8. Daily Accountability Check-ins deduplication & summary
+      let checkinsList = [];
+      checkinsList = P.upsertDailyCheckinInList(checkinsList, {
+        id: 'chk_1',
+        checkinDate: '2026-11-30',
+        weekNumber: 1,
+        learningTopic: 'History of Psychology',
+        tasksWorked: 'Read Chapter 1',
+        durationMinutes: 45,
+        whatLearned: 'Wundt opened the first lab in 1879.',
+        challenges: '',
+        nextAction: 'Compare schools of thought'
+      });
+      // Upserting the same date must replace/update instead of creating a duplicate
+      checkinsList = P.upsertDailyCheckinInList(checkinsList, {
+        id: 'chk_2',
+        checkinDate: '2026-11-30',
+        weekNumber: 1,
+        learningTopic: 'History & Schools',
+        tasksWorked: 'Read Chapter 1 & timeline',
+        durationMinutes: 60,
+        whatLearned: 'Wundt and James shaped early psychology.',
+        challenges: 'Lots of new terms',
+        nextAction: 'Summarise behaviourism'
+      });
+      const chkSummary = P.calculateDailyCheckinsSummary(checkinsList);
+      assert(
+        'Daily check-ins prevent duplicate entries for the same date and sum minutes accurately',
+        checkinsList.length === 1 &&
+          checkinsList[0].durationMinutes === 60 &&
+          chkSummary.totalCheckins === 1 &&
+          chkSummary.totalMinutes === 60
+      );
+
+      // 9. Accountability Scorecard calculations & missing-data handling
+      const blankScorecard = P.calculateAccountabilityScorecard(P.createDefaultState(), MODULES);
+      assert(
+        'Scorecard handles missing commitments without misleading percentages or invented hours',
+        blankScorecard.completedTasks === 0 &&
+          blankScorecard.pendingTasks === 60 &&
+          blankScorecard.currentWeekHours === 0 &&
+          blankScorecard.currentWeekTargetHours === null &&
+          blankScorecard.commitmentCompletionRate === null &&
+          blankScorecard.averageCommitmentAchievement === null &&
+          blankScorecard.weeklySummaries[0].achievementPercentage === null
+      );
+
+      const activeScorecardState = P.createDefaultState();
+      activeScorecardState.profile.currentWeek = 2;
+      activeScorecardState.weeklyProgress['1'] = { completedTasks: ['w1-t1', 'w1-t2'], manualCompleted: false };
+      activeScorecardState.weeklyCommitments['2'] = {
+        weekNumber: 2,
+        targetHours: 4,
+        actualHours: 2,
+        targetTasks: 5,
+        focusSkill: 'Research Literacy',
+        weeklyObjective: 'Finish methods'
+      };
+      activeScorecardState.dailyCheckins = [
+        {
+          id: 'chk_sc_1',
+          checkinDate: '2026-11-30',
+          weekNumber: 2,
+          learningTopic: 'Research Methods',
+          tasksWorked: 'Read Chapter 2',
+          durationMinutes: 90,
+          whatLearned: 'Random assignment reduces confounding.',
+          challenges: '',
+          nextAction: 'Design mini study',
+          createdAt: '2026-11-30T10:00:00.000Z',
+          updatedAt: '2026-11-30T10:00:00.000Z'
+        }
+      ];
+      const activeScorecard = P.calculateAccountabilityScorecard(activeScorecardState, MODULES);
+      assert(
+        'Scorecard aggregates real tasks (2), overdue (3), check-ins (1), and avoids double-counting Week 2 hours (2 hrs)',
+        activeScorecard.completedTasks === 2 &&
+          activeScorecard.pendingTasks === 58 &&
+          activeScorecard.overdueCount === 3 &&
+          activeScorecard.totalCheckins === 1 &&
+          activeScorecard.totalCheckinMinutes === 90 &&
+          activeScorecard.currentWeekHours === 2 &&
+          activeScorecard.currentWeekTargetHours === 4 &&
+          activeScorecard.weeklySummaries.length === 12
+      );
+
+      // 10. Weekly Accountability Review normalization & backup validation
+      const revImport = P.validateImportPayload({
+        weeklyReviews: {
+          '1': {
+            weekNumber: 1,
+            achievedGoals: 'Completed Chapter 1',
+            incompleteTasks: 'None',
+            challenges: 'Focused time',
+            skillsDeveloped: 'Schools of psychology',
+            improvements: 'Start earlier in week',
+            nextWeekCommitment: 'Read Research Methods'
+          }
+        }
+      }, MODULES);
+      assert(
+        'Weekly accountability reviews normalize and preserve all 6 fields on import',
+        revImport.ok === true &&
+          revImport.state.weeklyReviews['1'].achievedGoals === 'Completed Chapter 1' &&
+          revImport.state.weeklyReviews['1'].nextWeekCommitment === 'Read Research Methods'
+      );
+
+      // 11. LocalStorage per-user isolation & secret-key security guard
+      const { Auth, Storage, Renderers } = window.SkillTrack;
+      const userAId = '__test_user_a__';
+      const userBId = '__test_user_b__';
+      const stateA = P.createDefaultState();
+      stateA.profile.displayName = 'User A';
+      stateA.reflections.push({
+        id: 'ref_a',
+        weekNumber: 1,
+        promptQuestion: 'Private A',
+        content: 'User A secret note',
+        moodTag: 'Curious',
+        createdAt: '2026-11-30T10:00:00.000Z',
+        updatedAt: '2026-11-30T10:00:00.000Z'
+      });
+      const stateB = P.createDefaultState();
+      stateB.profile.displayName = 'User B';
+
+      Storage.writeLocalState(userAId, stateA);
+      Storage.writeLocalState(userBId, stateB);
+      const loadedA = Storage.readLocalState(userAId, MODULES);
+      const loadedB = Storage.readLocalState(userBId, MODULES);
+      localStorage.removeItem(`${window.SkillTrack.Config.STORAGE_KEY}_${userAId}`);
+      localStorage.removeItem(`${window.SkillTrack.Config.STORAGE_KEY}_${userBId}`);
+
+      assert(
+        'LocalStorage persistence isolates User A and User B state cleanly',
+        loadedA &&
+          loadedB &&
+          loadedA.profile.displayName === 'User A' &&
+          loadedA.reflections.length === 1 &&
+          loadedB.profile.displayName === 'User B' &&
+          loadedB.reflections.length === 0
+      );
+
+      let blockedSecret = false;
+      try {
+        Auth.saveCustomCredentials('https://example.supabase.co', 'sb_secret_dummy_123');
+      } catch (_err) {
+        blockedSecret = true;
+      }
+      assert('Auth guard blocks sb_secret_ keys from being saved in frontend', blockedSecret);
+
+      // 12. Full UI Renderer Smoke Test across all 10 views
+      const renderCtx = {
+        state: activeScorecardState,
+        stats: P.calculateOverallStats(activeScorecardState, MODULES),
+        modules: MODULES,
+        books: BOOKS,
+        selectedWeek: 2,
+        filters: {
+          curriculumQuery: '',
+          curriculumStatus: 'all',
+          commitmentWeek: 2,
+          commitmentStatus: 'all',
+          checkinDate: '2026-11-30',
+          checkinQuery: '',
+          checkinWeek: 'all',
+          checkinFormWeek: 2,
+          reviewWeek: 2,
+          reviewHistoryWeek: 'all',
+          journalQuery: '',
+          journalWeek: 'all',
+          journalFormWeek: 2,
+          editingReflectionId: null,
+          libraryQuery: '',
+          libraryWeek: 'all',
+          libraryAccess: 'all',
+          evidenceQuery: '',
+          evidenceWeek: 'all',
+          editingEvidenceId: null
+        },
+        user: null,
+        authConfig: Auth.getConfigSummary()
+      };
+
+      const viewMethods = [
+        'renderDashboard',
+        'renderCurriculum',
+        'renderModuleDetail',
+        'renderCommitments',
+        'renderAccountability',
+        'renderCheckins',
+        'renderReviews',
+        'renderJournal',
+        'renderLibrary',
+        'renderEvidence',
+        'renderSettings'
+      ];
+      let allRenderedOk = true;
+      for (const fn of viewMethods) {
+        try {
+          const htmlOut = Renderers[fn](renderCtx);
+          if (typeof htmlOut !== 'string' || htmlOut.trim().length < 50) {
+            allRenderedOk = false;
+          }
+        } catch (_err) {
+          allRenderedOk = false;
+        }
+      }
+      assert('All 11 view renderers execute without errors and produce valid HTML', allRenderedOk);
 
       // Render report
       const passedCount = results.filter((r) => r.passed).length;

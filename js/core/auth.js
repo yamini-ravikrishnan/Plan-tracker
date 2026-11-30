@@ -10,7 +10,7 @@
   const Config = SkillTrack.Config;
 
   let client = null;
-  let activeConfig = { url: '', anonKey: '' };
+  let activeConfig = { url: 'https://yjqfgwgzqvifrbqrtdyq.supabase.co', anonKey: 'sb_publishable_NOFin320ZQv_i9MU0TE6RA_YjCtsqWZ' };
 
   function readSavedCredentials() {
     try {
@@ -40,9 +40,12 @@
   }
 
   function looksLikeServiceRoleKey(key) {
+    if (typeof key !== 'string') return false;
+    const trimmed = key.trim();
+    if (trimmed.startsWith('sb_secret_')) return true;
     // Basic safety check: JWT payload containing "service_role" must never be accepted on frontend
     try {
-      const parts = key.split('.');
+      const parts = trimmed.split('.');
       if (parts.length !== 3) return false;
       const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
       return payload && payload.role === 'service_role';
@@ -183,11 +186,11 @@
 
   function onAuthStateChange(callback) {
     const sb = getClient();
-    if (!sb) return { unsubscribe: function () {} };
+    if (!sb) return { unsubscribe: function () { } };
     const { data } = sb.auth.onAuthStateChange((event, session) => {
       callback(event, session);
     });
-    return data && data.subscription ? data.subscription : { unsubscribe: function () {} };
+    return data && data.subscription ? data.subscription : { unsubscribe: function () { } };
   }
 
   SkillTrack.Auth = {

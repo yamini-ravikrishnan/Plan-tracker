@@ -1,5 +1,6 @@
 /**
- * renderers.js — Clean HTML Template Renderers for Every View
+ * renderers.js — Editorial Cozy Journal HTML Renderers for All 7 Views
+ * Preserves every existing DOM id, data-* hook, and real calculated metric.
  * Escapes all user-supplied text before rendering into the DOM.
  */
 (function (global) {
@@ -7,6 +8,7 @@
 
   const SkillTrack = (global.SkillTrack = global.SkillTrack || {});
   const Progress = SkillTrack.Progress;
+  const Doodles = SkillTrack.Doodles;
 
   function escapeHtml(str) {
     if (str === null || str === undefined) return '';
@@ -20,19 +22,43 @@
 
   function statusBadge(status) {
     if (status === 'completed') return '<span class="badge badge-success">Completed</span>';
-    if (status === 'in_progress') return '<span class="badge badge-terracotta">In Progress</span>';
+    if (status === 'in_progress') return '<span class="badge badge-blush">In Progress</span>';
     return '<span class="badge badge-neutral">Not Started</span>';
+  }
+
+  function commitmentStatusBadge(comm) {
+    const tone = comm && comm.statusTone ? comm.statusTone : 'neutral';
+    const label = comm && comm.status ? comm.status : 'No Target Set';
+    return `<span class="commitment-status-pill is-${escapeHtml(tone)}">${escapeHtml(label)}</span>`;
+  }
+
+  function timeGreeting() {
+    const hour = new Date().getHours();
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
   }
 
   /**
    * 1. DASHBOARD VIEW
    */
   function renderDashboard(ctx) {
-    const { state, stats, modules, books, user } = ctx;
-    const activeMod = modules.find((m) => m.week === stats.activeWeek) || modules[0];
-    const activeWeekStats = stats.weekStats.find((w) => w.week === activeMod.week);
+    const { state, modules, books, user } = ctx;
+    const insights = Progress.calculateDashboardInsights(state, modules);
+    const {
+      stats,
+      activeMod,
+      activeWeekStats,
+      completedCount,
+      pendingCount,
+      overdueTasks,
+      upcomingDeadlines,
+      recentActivity,
+      motivation,
+      weeklyGoals
+    } = insights;
 
-    // SVG Progress Ring Geometry (r = 58 -> C = 2 * pi * 58 = 364.42)
+    // SVG Progress Ring Geometry (r = 58 -> C = 2 * pi * 58)
     const radius = 58;
     const circumference = 2 * Math.PI * radius;
     const offset = circumference - (stats.overallPercentage / 100) * circumference;
@@ -55,7 +81,7 @@
           <button type="button" class="${cls}" data-open-week="${w.week}">
             <div class="journey-node-top">
               <span>Week ${w.week}</span>
-              <span>${w.isCompleted ? '✓ Done' : w.week === stats.activeWeek ? '● Active' : `${w.percentage}%`}</span>
+              <span>${w.isCompleted ? '✓ Done' : w.week === stats.activeWeek ? '✦ Active' : `${w.percentage}%`}</span>
             </div>
             <div class="journey-node-title">${escapeHtml(mod.title)}</div>
             <div class="progress-bar-track is-sm">
@@ -70,7 +96,7 @@
       })
       .join('');
 
-    const upcomingHtml = stats.upcomingTasks.length
+    const pendingTasksHtml = stats.upcomingTasks.length
       ? `<ul class="checklist">
           ${stats.upcomingTasks
             .map(
@@ -97,18 +123,124 @@
             .join('')}
         </ul>`
       : `<div class="empty-state">
-          <strong>Wonderful work!</strong> You have completed all tasks in your active modules. Visit Week 12 to review your portfolio and export your work.
+          <span class="journal-hand-note" style="margin-bottom: 0.35rem;">wonderful milestone</span><br />
+          <strong>All upcoming module tasks are complete.</strong> Visit Week 12 to review your final portfolio and export a backup.
+        </div>`;
+
+    const overdueSectionHtml = overdueTasks.length
+      ? `
+        <div class="card overdue-card">
+          <div class="card-header">
+            <div>
+              <span class="journal-hand-note" style="color: var(--terracotta-dark);">gentle catch-up</span>
+              <h3 class="card-title" style="margin-top: 0.1rem;">Overdue Tasks from Earlier Weeks</h3>
+              <p class="card-subtitle">${overdueTasks.length} ${overdueTasks.length === 1 ? 'task' : 'tasks'} remaining from weeks prior to Week ${activeMod.week}.</p>
+            </div>
+            <span class="badge badge-terracotta">${overdueTasks.length} Open</span>
+          </div>
+          <ul class="checklist">
+            ${overdueTasks
+              .slice(0, 5)
+              .map(
+                (item) => `
+                <li class="check-item" style="background: rgba(255, 253, 249, 0.85);">
+                  <input
+                    type="checkbox"
+                    id="dash-overdue-${escapeHtml(item.taskId)}"
+                    data-toggle-task="${escapeHtml(item.taskId)}"
+                    data-task-week="${item.week}"
+                  />
+                  <div class="check-item-body">
+                    <label class="check-item-label" for="dash-overdue-${escapeHtml(item.taskId)}">
+                      ${escapeHtml(item.label)}
+                    </label>
+                    <div class="check-item-sub">
+                      Week ${item.week}: ${escapeHtml(item.weekTitle)} · Est. ${escapeHtml(item.duration)}
+                    </div>
+                  </div>
+                  <button type="button" class="btn btn-terracotta btn-sm" data-open-week="${item.week}">Week ${item.week}</button>
+                </li>
+              `
+              )
+              .join('')}
+          </ul>
+          ${
+            overdueTasks.length > 5
+              ? `<p style="font-size: 0.8rem; color: var(--terracotta-dark); margin: 0.75rem 0 0;">Showing 5 of ${overdueTasks.length} earlier-week tasks. Open the 12-Week Plan to view all modules.</p>`
+              : ''
+          }
+        </div>
+      `
+      : '';
+
+    const deadlinesHtml = upcomingDeadlines.length
+      ? `<div style="display: grid; gap: 0.75rem;">
+          ${upcomingDeadlines
+            .map(
+              (dl) => `
+              <div class="milestone-item ${dl.week === activeMod.week ? 'is-active-milestone' : ''}">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
+                  <span class="badge ${dl.week === activeMod.week ? 'badge-sage' : 'badge-blue'}">${escapeHtml(dl.badge)}</span>
+                  <span style="font-size: 0.76rem; color: var(--text-muted); font-weight: 600;">${dl.remainingTasks} of ${dl.totalTasks} tasks left · ${escapeHtml(dl.estimatedHours)}</span>
+                </div>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
+                  <strong style="font-family: var(--font-serif); font-size: 0.98rem;">Week ${dl.week}: ${escapeHtml(dl.title)}</strong>
+                  <button type="button" class="btn btn-secondary btn-sm" data-open-week="${dl.week}">Open</button>
+                </div>
+                <div style="font-size: 0.81rem; color: var(--text-secondary);">
+                  <strong>Deliverable target:</strong> ${escapeHtml(dl.deliverables[0] || 'Complete weekly checklist & reflection')}
+                </div>
+              </div>
+            `
+            )
+            .join('')}
+        </div>`
+      : `<div class="empty-state">
+          <strong>All 12 weekly milestones are complete!</strong> Review your Evidence Vault or export a portfolio backup.
+        </div>`;
+
+    const recentActivityHtml = recentActivity.length
+      ? `<div class="activity-feed">
+          ${recentActivity
+            .map((item) => {
+              const targetAttr =
+                item.nav === 'module' && item.week
+                  ? `data-open-week="${item.week}"`
+                  : `data-nav-jump="${escapeHtml(item.nav)}"`;
+              const badgeCls =
+                item.type === 'reflection'
+                  ? 'badge-blush'
+                  : item.type === 'evidence'
+                  ? 'badge-blue'
+                  : 'badge-sage';
+              return `
+                <button type="button" class="activity-item" ${targetAttr}>
+                  <div style="min-width: 0;">
+                    <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin-bottom: 0.25rem;">
+                      <span class="badge ${badgeCls}">${escapeHtml(item.badge)}</span>
+                      <span style="font-size: 0.76rem; color: var(--text-muted);">${escapeHtml(item.detail)}</span>
+                    </div>
+                    <div style="font-weight: 600; font-size: 0.88rem; color: var(--text-primary);">${escapeHtml(item.title)}</div>
+                  </div>
+                  <span style="font-size: 0.74rem; color: var(--text-muted); white-space: nowrap;">${escapeHtml(Progress.formatTimestamp(item.timestamp))}</span>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>`
+      : `<div class="empty-state">
+          No saved study activity yet. Tick your first task in Week ${activeMod.week} or save a reflection to see your learning timeline here.
         </div>`;
 
     const weeklyIndicatorsHtml = stats.weekStats
       .map(
         (w) => `
-        <div style="display: grid; grid-template-columns: 1fr auto; gap: 0.35rem 0.75rem; align-items: center; padding: 0.45rem 0; border-bottom: 1px solid var(--border-subtle);">
+        <div style="display: grid; grid-template-columns: 1fr auto; gap: 0.35rem 0.85rem; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--border-subtle);">
           <div style="min-width: 0;">
             <button type="button" data-open-week="${w.week}" style="background: none; border: none; padding: 0; font-weight: 600; font-size: 0.85rem; color: var(--text-primary); text-align: left;">
-              W${w.week}: ${escapeHtml(w.title)}
+              Week ${w.week} · ${escapeHtml(w.title)}
             </button>
-            <div class="progress-bar-track is-sm" style="margin-top: 0.3rem;">
+            <div class="progress-bar-track is-sm" style="margin-top: 0.32rem;">
               <div class="progress-bar-fill ${w.isCompleted ? 'is-complete' : ''}" style="width: ${w.percentage}%"></div>
             </div>
           </div>
@@ -121,89 +253,135 @@
       .join('');
 
     return `
-      <!-- 1. Welcome Message & 4. Overall Learning Progress -->
+      <!-- 1. Personalised Welcome Message, 2. Current Learning Week, 3. Overall Progress, 11. Continue Learning CTA -->
       <div class="hero-banner">
-        <div style="flex: 1; min-width: 0;">
-          <div class="hero-eyebrow">
-            <span>12-Week Psychology Foundation</span>
-            <span>·</span>
-            <span>${user ? 'Cloud Synced' : 'Local Mode'}</span>
+        <div style="flex: 1; min-width: 0; position: relative; z-index: 1;">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; margin-bottom: 0.75rem;">
+            <div class="hero-eyebrow" style="margin-bottom: 0;">
+              <span>Week ${activeMod.week} of 12 · ${escapeHtml(activeMod.pillar)}</span>
+              <span>·</span>
+              <span>${user ? 'Cloud Synced' : 'Local Journal'}</span>
+            </div>
+            <span class="journal-hand-note">chapter ${activeMod.week}: ${escapeHtml(activeMod.title)}</span>
           </div>
-          <h2 class="hero-title">Welcome back, ${escapeHtml(state.profile.displayName)}</h2>
-          <p class="hero-desc">
+
+          <div class="heading-underline-wrap">
+            <h2 class="hero-title" style="margin-bottom: 0;">${timeGreeting()}, ${escapeHtml(state.profile.displayName)}</h2>
+            ${Doodles.handUnderline()}
+          </div>
+          <p class="hero-desc" style="margin-top: 0.55rem;">
             ${escapeHtml(state.profile.learningGoal)}
           </p>
+
           <div class="hero-actions">
-            <button type="button" class="btn btn-primary" data-open-week="${activeMod.week}">
-              Continue Week ${activeMod.week}: ${escapeHtml(activeMod.title)}
+            <button type="button" class="btn btn-primary btn-continue-hero" data-open-week="${activeMod.week}">
+              Continue Learning · Week ${activeMod.week} →
+            </button>
+            <button type="button" class="btn btn-sage" data-nav-jump="checkins">
+              Daily Check-in
             </button>
             <button type="button" class="btn btn-secondary" data-nav-jump="curriculum">
-              View All 12 Weeks
+              12-Week Plan
             </button>
-            <button type="button" class="btn btn-terracotta" data-nav-jump="journal">
+            <button type="button" class="btn btn-blush" data-nav-jump="journal">
               Write Reflection
+            </button>
+            <button type="button" class="btn btn-secondary" data-nav-jump="evidence">
+              Evidence Vault
             </button>
           </div>
         </div>
 
-        <div class="progress-ring-wrap" aria-label="Overall progress ${stats.overallPercentage}%">
-          <svg class="progress-ring-svg" viewBox="0 0 144 144">
-            <circle class="progress-ring-track" cx="72" cy="72" r="${radius}"></circle>
-            <circle
-              class="progress-ring-fill"
-              cx="72"
-              cy="72"
-              r="${radius}"
-              stroke-dasharray="${circumference.toFixed(2)}"
-              stroke-dashoffset="${offset.toFixed(2)}"
-            ></circle>
-          </svg>
-          <div class="progress-ring-center">
-            <div class="progress-ring-pct">${stats.overallPercentage}%</div>
-            <div class="progress-ring-label">Overall</div>
+        <div class="hero-doodle-cluster">
+          ${Doodles.curvedArrow()}
+          <div class="progress-ring-card card-taped">
+            <span class="paper-tape" aria-hidden="true"></span>
+            ${Doodles.sparkle('doodle-sparkle-top')}
+            ${Doodles.sparkle('doodle-sparkle-bottom')}
+            <div class="progress-ring-wrap" aria-label="Overall progress ${stats.overallPercentage}%">
+              <svg class="progress-ring-svg" viewBox="0 0 144 144">
+                <circle class="progress-ring-track" cx="72" cy="72" r="${radius}"></circle>
+                <circle
+                  class="progress-ring-fill"
+                  cx="72"
+                  cy="72"
+                  r="${radius}"
+                  stroke-dasharray="${circumference.toFixed(2)}"
+                  stroke-dashoffset="${offset.toFixed(2)}"
+                ></circle>
+              </svg>
+              <div class="progress-ring-center">
+                <div class="progress-ring-pct">${stats.overallPercentage}%</div>
+                <div class="progress-ring-label">Overall</div>
+              </div>
+            </div>
+            <span class="journal-hand-note" style="font-size: 1.02rem;">${completedCount} / ${stats.totalTasks} tasks done</span>
           </div>
         </div>
       </div>
 
-      <!-- KPI Summary Row: 3. Total Tasks, 4. Overall %, 5. Current Week, 9. Last Updated -->
-      <div class="grid-4" style="margin-bottom: 1.35rem;">
-        <div class="card stat-card">
-          <div class="stat-label">Total Tasks Completed</div>
-          <div class="stat-value">${stats.completedTasks} <span style="font-size: 1rem; font-weight: 600; color: var(--text-muted);">/ ${stats.totalTasks}</span></div>
-          <div class="stat-foot">${stats.completedWeeks} of 12 modules completed</div>
+      <!-- 12. Motivational Message Based on Actual Progress -->
+      <div class="motivation-strip">
+        <div style="flex: 1; min-width: 240px;">
+          <div class="heading-doodle-row">
+            ${Doodles.heart()}
+            <span class="journal-hand-note" style="font-size: 1.15rem;">${escapeHtml(motivation.tag)} · one quiet session at a time</span>
+          </div>
+          <h3 class="card-title" style="margin-top: 0.15rem; font-size: 1.08rem;">${escapeHtml(motivation.headline)}</h3>
+          <p style="margin: 0.25rem 0 0; font-size: 0.88rem;">
+            ${escapeHtml(motivation.message)}
+            ${motivation.extraNote ? `<br /><span style="color: var(--terracotta-dark); font-weight: 600;">${escapeHtml(motivation.extraNote)}</span>` : ''}
+          </p>
+        </div>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <button type="button" class="btn btn-sage btn-sm" data-open-week="${activeMod.week}">Study Week ${activeMod.week}</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="library">Reading Shelf</button>
+        </div>
+      </div>
+
+      <!-- 3. Overall Progress, 4. Weekly Completion Stats, 5. Completed Tasks, 6. Pending Tasks, 7. Overdue Status -->
+      <div class="grid-4" style="margin-bottom: 1.5rem;">
+        <div class="card stat-card is-sage">
+          <div class="stat-label heading-doodle-row"><span>Completed Tasks</span> ${Doodles.sparkle()}</div>
+          <div class="stat-value">${completedCount} <span style="font-size: 1rem; font-weight: 500; color: var(--text-muted);">/ ${stats.totalTasks}</span></div>
+          <div class="stat-foot">${stats.overallPercentage}% of total checklist finished</div>
         </div>
 
         <div class="card stat-card">
-          <div class="stat-label">Overall Learning Progress</div>
-          <div class="stat-value" style="color: var(--muted-blue);">${stats.overallPercentage}%</div>
-          <div class="progress-bar-track is-sm" style="margin-top: 0.55rem;">
-            <div class="progress-bar-fill" style="width: ${stats.overallPercentage}%"></div>
+          <div class="stat-label">Pending Tasks</div>
+          <div class="stat-value" style="color: var(--muted-blue);">${pendingCount}</div>
+          <div class="stat-foot">
+            ${overdueTasks.length > 0 ? `${overdueTasks.length} overdue in earlier weeks` : '0 overdue · right on pace'}
           </div>
         </div>
 
-        <div class="card stat-card">
+        <div class="card stat-card is-blush">
           <div class="stat-label">Current Learning Week</div>
           <div class="stat-value">Week ${activeMod.week}</div>
           <div class="stat-foot">${escapeHtml(activeMod.title)} (${activeWeekStats ? activeWeekStats.percentage : 0}%)</div>
         </div>
 
-        <div class="card stat-card">
-          <div class="stat-label">Last Updated</div>
-          <div class="stat-value" style="font-size: 1.02rem; line-height: 1.35;">${escapeHtml(Progress.formatTimestamp(state.lastUpdated))}</div>
-          <div class="stat-foot">${state.reflections.length} reflections · ${state.evidence.length} evidence links</div>
+        <div class="card stat-card card-cream">
+          <div class="stat-label">Weekly Completion</div>
+          <div class="stat-value">${stats.completedWeeks} <span style="font-size: 1rem; font-weight: 500; color: var(--text-muted);">/ 12 weeks</span></div>
+          <div class="stat-foot">${stats.inProgressWeeks} in progress · Updated ${escapeHtml(Progress.formatTimestamp(state.lastUpdated))}</div>
         </div>
       </div>
 
-      <!-- 2. My 12-Week Learning Journey -->
-      <div class="card" style="margin-bottom: 1.35rem;">
+      <!-- 12-Week Learning Journey Map -->
+      <div class="card card-cream" style="margin-bottom: 1.4rem;">
         <div class="card-header">
           <div>
-            <h3 class="card-title">My 12-Week Learning Journey</h3>
-            <p class="card-subtitle">Click any week to open its study guide, checklist, exercises, and reflection prompts (4–6 hrs/week).</p>
+            <span class="journal-hand-note">your study roadmap</span>
+            <div class="heading-doodle-row" style="margin-top: 0.15rem;">
+              <h3 class="card-title">My 12-Week Learning Journey</h3>
+              ${Doodles.flower()}
+            </div>
+            <p class="card-subtitle">Select any week to open its study guide, exercises, checklist, and reflection prompts (4–6 hrs/week).</p>
           </div>
-          <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <div style="display: flex; align-items: center; gap: 0.55rem;">
             <label for="dashboard-active-week-select" style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600;">Active Week:</label>
-            <select id="dashboard-active-week-select" class="select" style="min-width: 130px; padding: 0.35rem 0.65rem; font-size: 0.84rem;">
+            <select id="dashboard-active-week-select" class="select" style="min-width: 140px; padding: 0.4rem 0.75rem; font-size: 0.84rem;">
               ${modules
                 .map(
                   (m) =>
@@ -218,37 +396,59 @@
         </div>
       </div>
 
-      <!-- Lower Split: 6. Upcoming Activities + 8. Quick Resources | 7. Weekly Progress Indicators -->
+      ${Doodles.squigglyDivider()}
+
+      <!-- Main Split: Pending/Overdue Tasks + Deadlines + Resources | Weekly Goals + Recent Activity + Weekly Stats -->
       <div class="dashboard-split">
-        <div style="display: flex; flex-direction: column; gap: 1.25rem;">
-          <!-- 6. Upcoming Learning Activities -->
+        <div style="display: flex; flex-direction: column; gap: 1.4rem;">
+          <!-- 7. Overdue Tasks (only rendered when applicable) -->
+          ${overdueSectionHtml}
+
+          <!-- 6. Pending Tasks Checklist -->
           <div class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title">Upcoming Learning Activities</h3>
-                <p class="card-subtitle">Check off tasks directly as you finish each study session.</p>
+                <h3 class="card-title">Pending Tasks</h3>
+                <p class="card-subtitle">Next activities in Week ${activeMod.week}${activeMod.week < 12 ? `–${activeMod.week + 1}` : ''}. Tick items as you finish.</p>
               </div>
               <button type="button" class="btn btn-secondary btn-sm" data-open-week="${activeMod.week}">Week ${activeMod.week} Guide</button>
             </div>
-            ${upcomingHtml}
+            ${pendingTasksHtml}
           </div>
 
-          <!-- 8. Quick Access to Learning Resources -->
+          ${Doodles.dottedConnector()}
+
+          <!-- 8. Upcoming Deadlines & Weekly Deliverables -->
           <div class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title">Quick Access to Learning Resources</h3>
-                <p class="card-subtitle">Free open textbooks are prioritised so you can start immediately.</p>
+                <span class="journal-hand-note">upcoming milestones</span>
+                <h3 class="card-title" style="margin-top: 0.1rem;">Upcoming Deadlines &amp; Deliverables</h3>
+                <p class="card-subtitle">Module targets remaining from Week ${activeMod.week} onward.</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="evidence">Submit Evidence</button>
+            </div>
+            ${deadlinesHtml}
+          </div>
+
+          <!-- Quick Access to Learning Resources -->
+          <div class="card card-blush has-doodle-corner">
+            ${Doodles.botanicalCorner('is-top-right')}
+            <div class="card-header" style="position: relative; z-index: 1;">
+              <div>
+                <span class="journal-hand-note">on your reading desk</span>
+                <h3 class="card-title" style="margin-top: 0.1rem;">Quick Learning Resources</h3>
+                <p class="card-subtitle">Free open-access textbooks are prioritised first.</p>
               </div>
               <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="library">Full Library</button>
             </div>
-            <div class="grid-2">
+            <div class="grid-2" style="position: relative; z-index: 1;">
               ${featuredBooks
                 .map(
                   (book) => `
-                  <div class="topic-card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 0.6rem;">
+                  <div class="topic-card" style="background: rgba(255, 253, 249, 0.9); display: flex; flex-direction: column; justify-content: space-between; gap: 0.65rem;">
                     <div>
-                      <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.35rem;">
+                      <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.4rem;">
                         <span class="badge ${book.isFree ? 'badge-sage' : 'badge-neutral'}">${book.isFree ? 'Free Resource' : escapeHtml(book.category)}</span>
                         <span style="font-size: 0.72rem; color: var(--text-muted);">Weeks ${escapeHtml(book.weeks.join(', '))}</span>
                       </div>
@@ -266,16 +466,145 @@
           </div>
         </div>
 
-        <!-- 7. Weekly Progress Indicators -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">Weekly Progress Indicators</h3>
-              <p class="card-subtitle">Live completion across all 12 modules.</p>
+        <div style="display: flex; flex-direction: column; gap: 1.4rem;">
+          <!-- Weekly Commitment Snapshot & Accountability Scorecard Link -->
+          ${(() => {
+            const sc = Progress.calculateAccountabilityScorecard(state, modules);
+            const rawComm = (state.weeklyCommitments || {})[String(activeMod.week)] || null;
+            const comm = Progress.calculateCommitmentStats(rawComm, activeWeekStats, activeMod.week);
+            return `
+              <div class="card card-blush">
+                <div class="card-header">
+                  <div>
+                    <span class="journal-hand-note">week ${activeMod.week} pledge</span>
+                    <h3 class="card-title" style="margin-top: 0.1rem;">Weekly Commitment</h3>
+                    <p class="card-subtitle">${comm.hasCommitment ? escapeHtml(comm.focusSkill) : 'Set hours, task target & weekly objective'}</p>
+                  </div>
+                  ${commitmentStatusBadge(comm)}
+                </div>
+
+                ${
+                  comm.hasCommitment
+                    ? `
+                      ${comm.weeklyObjective ? `<p style="font-size: 0.86rem; color: var(--text-primary); background: rgba(255,253,249,0.75); padding: 0.65rem 0.85rem; border-radius: var(--radius-sm); border: 1px solid var(--blush-border); margin-bottom: 0.85rem;">"${escapeHtml(comm.weeklyObjective)}"</p>` : ''}
+                      <div style="display: grid; gap: 0.65rem; margin-bottom: 0.9rem;">
+                        <div>
+                          <div style="display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 0.25rem;">
+                            <span>Learning Hours</span>
+                            <strong>${comm.actualHours} / ${comm.targetHours} hrs (${comm.hoursPercentage}%)</strong>
+                          </div>
+                          <div class="progress-bar-track is-sm" role="progressbar" aria-valuenow="${comm.hoursPercentage}" aria-valuemin="0" aria-valuemax="100">
+                            <div class="progress-bar-fill ${comm.hoursPercentage >= 100 ? 'is-complete' : ''}" style="width: ${comm.hoursPercentage}%"></div>
+                          </div>
+                        </div>
+                        <div>
+                          <div style="display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 0.25rem;">
+                            <span>Tasks vs Target</span>
+                            <strong>${comm.completedTasks} / ${comm.targetTasks} tasks (${comm.tasksPercentage}%)</strong>
+                          </div>
+                          <div class="progress-bar-track is-sm" role="progressbar" aria-valuenow="${comm.tasksPercentage}" aria-valuemin="0" aria-valuemax="100">
+                            <div class="progress-bar-fill ${comm.tasksPercentage >= 100 ? 'is-complete' : ''}" style="width: ${comm.tasksPercentage}%"></div>
+                          </div>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; padding-top: 0.25rem;">
+                          <span>Weekly Goal Achievement</span>
+                          <strong style="color: var(--muted-blue-dark); font-size: 0.95rem;">${comm.achievementPercentage}%</strong>
+                        </div>
+                      </div>
+                      <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-sage btn-sm" data-add-study-hours="0.5" data-commitment-week="${activeMod.week}">+0.5h Studied</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-edit-commitment="${activeMod.week}">Edit Commitment</button>
+                      </div>
+                    `
+                    : `
+                      <p style="font-size: 0.86rem; margin-bottom: 0.85rem;">You haven’t set a formal commitment for Week ${activeMod.week} yet. Define your hours target, task target, and skill focus.</p>
+                      <button type="button" class="btn btn-primary btn-sm" data-edit-commitment="${activeMod.week}">Set Week ${activeMod.week} Commitment</button>
+                    `
+                }
+              </div>
+
+              <!-- Accountability Scorecard Quick Snapshot -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <span class="journal-hand-note">real-data summary</span>
+                    <h3 class="card-title" style="margin-top: 0.1rem;">Accountability Scorecard</h3>
+                    <p class="card-subtitle">${sc.totalCheckins} check-ins · ${sc.totalLoggedHours} hrs logged across 12 weeks</p>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="accountability">Full Scorecard →</button>
+                </div>
+                <div class="grid-2" style="gap: 0.65rem;">
+                  <div class="commitment-metric-box">
+                    <span class="commitment-metric-label">Tasks</span>
+                    <span style="font-weight: 700; font-size: 0.95rem;">${sc.completedTasks} done · ${sc.pendingTasks} left</span>
+                    <span style="font-size: 0.74rem; color: var(--text-muted);">${sc.overdueCount} overdue</span>
+                  </div>
+                  <div class="commitment-metric-box">
+                    <span class="commitment-metric-label">Commitments</span>
+                    <span style="font-weight: 700; font-size: 0.95rem;">${sc.commitmentsAchieved} / ${sc.commitmentsSet} achieved</span>
+                    <span style="font-size: 0.74rem; color: var(--text-muted);">${sc.commitmentCompletionRate !== null ? `${sc.commitmentCompletionRate}% rate` : 'No targets set'}</span>
+                  </div>
+                </div>
+              </div>
+            `;
+          })()}
+
+          <!-- 9. Weekly Learning Goals -->
+          <div class="card card-cream has-doodle-corner">
+            ${Doodles.botanicalCorner()}
+            <div class="card-header" style="position: relative; z-index: 1;">
+              <div>
+                <span class="journal-hand-note">week ${weeklyGoals.week} aims</span>
+                <div class="heading-doodle-row" style="margin-top: 0.1rem;">
+                  <h3 class="card-title">Weekly Learning Goals</h3>
+                  ${Doodles.flower()}
+                </div>
+                <p class="card-subtitle">Target pace: ${escapeHtml(weeklyGoals.estimatedHours)} / week</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="settings">Edit Goal</button>
+            </div>
+            <ul class="goal-list">
+              ${weeklyGoals.objectives
+                .map(
+                  (obj, idx) => `
+                  <li class="goal-item">
+                    <span class="goal-bullet">${idx + 1}</span>
+                    <span>${escapeHtml(obj)}</span>
+                  </li>
+                `
+                )
+                .join('')}
+            </ul>
+            <div style="margin-top: 0.9rem; display: flex; gap: 0.5rem; flex-wrap: wrap;">
+              <button type="button" class="btn btn-sage btn-sm" data-open-week="${weeklyGoals.week}">Open Week ${weeklyGoals.week}</button>
+              <button type="button" class="btn btn-blush btn-sm" data-nav-jump="journal">Reflect on Goals</button>
             </div>
           </div>
-          <div>
-            ${weeklyIndicatorsHtml}
+
+          <!-- 10. Recent Learning Activity -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Recent Learning Activity</h3>
+                <p class="card-subtitle">Latest saved tasks, reflections, and evidence.</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="journal">Journal</button>
+            </div>
+            ${recentActivityHtml}
+          </div>
+
+          <!-- 4. Weekly Completion Statistics (All 12 Weeks) -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Weekly Completion Statistics</h3>
+                <p class="card-subtitle">Live completion across all 12 modules.</p>
+              </div>
+              <span class="badge badge-sage">${stats.completedWeeks}/12</span>
+            </div>
+            <div>
+              ${weeklyIndicatorsHtml}
+            </div>
           </div>
         </div>
       </div>
@@ -283,7 +612,7 @@
   }
 
   /**
-   * 2. 12-WEEK CURRICULUM OVERVIEW VIEW
+   * 2. 12-WEEK LEARNING PLAN VIEW
    */
   function renderCurriculum(ctx) {
     const { modules, stats, filters } = ctx;
@@ -312,28 +641,29 @@
             .map((mod) => {
               const w = stats.weekStats.find((item) => item.week === mod.week);
               return `
-                <article class="card card-interactive" style="display: flex; flex-direction: column; gap: 0.8rem;">
+                <article class="card card-interactive ${w.isCompleted ? 'card-cream' : ''}" style="display: flex; flex-direction: column; gap: 0.85rem;">
                   <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
                     <span class="badge badge-blue">Week ${mod.week} · ${escapeHtml(mod.estimatedHours)}</span>
                     ${statusBadge(w.status)}
                   </div>
                   <div>
-                    <h3 class="card-title" style="font-size: 1.08rem;">${escapeHtml(mod.title)}</h3>
-                    <p style="font-size: 0.85rem; margin: 0.35rem 0 0;">${escapeHtml(mod.summary)}</p>
+                    <span class="journal-hand-note" style="font-size: 1rem;">${escapeHtml(mod.pillar)}</span>
+                    <h3 class="card-title" style="font-size: 1.14rem; margin-top: 0.1rem;">${escapeHtml(mod.title)}</h3>
+                    <p style="font-size: 0.86rem; margin: 0.4rem 0 0;">${escapeHtml(mod.summary)}</p>
                   </div>
-                  <div style="font-size: 0.8rem; color: var(--text-secondary);">
+                  <div style="font-size: 0.8rem; color: var(--text-secondary); padding: 0.65rem 0.8rem; background: var(--surface-cream); border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);">
                     <strong>Topics:</strong> ${escapeHtml(mod.topics.map((t) => t.title).join(' · '))}
                   </div>
                   <div style="margin-top: auto;">
-                    <div style="display: flex; justify-content: space-between; font-size: 0.78rem; margin-bottom: 0.3rem;">
+                    <div style="display: flex; justify-content: space-between; font-size: 0.78rem; margin-bottom: 0.35rem;">
                       <span>${w.completedCount} of ${w.totalTasks} tasks</span>
                       <strong>${w.percentage}%</strong>
                     </div>
-                    <div class="progress-bar-track is-sm" style="margin-bottom: 0.85rem;">
+                    <div class="progress-bar-track is-sm" style="margin-bottom: 0.9rem;">
                       <div class="progress-bar-fill ${w.isCompleted ? 'is-complete' : ''}" style="width: ${w.percentage}%"></div>
                     </div>
                     <button type="button" class="btn btn-primary btn-sm" style="width: 100%;" data-open-week="${mod.week}">
-                      Open Week ${mod.week} Module
+                      Open Week ${mod.week} Module →
                     </button>
                   </div>
                 </article>
@@ -344,18 +674,23 @@
       : `<div class="empty-state">No weekly modules match your search or status filter.</div>`;
 
     return `
-      <div class="card" style="margin-bottom: 1.25rem;">
-        <div class="card-header" style="margin-bottom: 0.75rem;">
+      <div class="card card-blush has-doodle-corner" style="margin-bottom: 1.45rem;">
+        ${Doodles.botanicalCorner('is-top-right')}
+        <div class="card-header" style="margin-bottom: 0.9rem; position: relative; z-index: 1;">
           <div>
-            <h2 class="serif-title" style="font-size: 1.5rem; margin: 0;">12-Week Psychology Learning Plan</h2>
-            <p class="card-subtitle">Estimated pace: 4–6 hours per week. Search topics or filter by completion status.</p>
+            <span class="journal-hand-note">syllabus overview</span>
+            <div class="heading-underline-wrap" style="display: block;">
+              <h2 class="serif-title" style="font-size: 1.65rem; margin: 0.1rem 0 0;">12-Week Psychology Learning Plan</h2>
+              ${Doodles.handUnderline()}
+            </div>
+            <p class="card-subtitle" style="margin-top: 0.45rem;">Estimated pace: 4–6 hours per week. Search topics or filter by completion status.</p>
           </div>
           <span class="badge badge-sage">${stats.completedWeeks}/12 Weeks Done</span>
         </div>
 
         <div class="toolbar" style="margin-bottom: 0;">
           <div class="search-box">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             <input
               id="curriculum-search-input"
               class="input"
@@ -411,31 +746,31 @@
 
       <!-- Module Hero & Completion Status -->
       <div class="module-hero">
-        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem;">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1.25rem;">
           <div style="flex: 1; min-width: 260px;">
-            <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.6rem;">
+            <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.65rem;">
               <span class="badge badge-blue">Week ${mod.week} of 12</span>
               <span class="badge badge-sage">${escapeHtml(mod.pillar)}</span>
               <span class="badge badge-neutral">Est. ${escapeHtml(mod.estimatedHours)} / week</span>
               ${statusBadge(wStat.status)}
             </div>
-            <h2 class="serif-title" style="font-size: 1.65rem; margin-bottom: 0.4rem;">${escapeHtml(mod.title)}</h2>
+            <h2 class="serif-title" style="font-size: 1.75rem; margin-bottom: 0.45rem;">${escapeHtml(mod.title)}</h2>
             <p style="margin: 0; max-width: 720px;">${escapeHtml(mod.summary)}</p>
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 0.5rem; min-width: 210px;">
+          <div style="display: flex; flex-direction: column; gap: 0.55rem; min-width: 220px; background: rgba(255, 253, 249, 0.82); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 1rem;">
             <div style="display: flex; justify-content: space-between; font-size: 0.84rem;">
               <span>Module Progress</span>
               <strong>${wStat.percentage}% (${wStat.completedCount}/${wStat.totalTasks})</strong>
             </div>
-            <div class="progress-bar-track">
+            <div class="progress-bar-track" role="progressbar" aria-valuenow="${wStat.percentage}" aria-valuemin="0" aria-valuemax="100" aria-label="Module progress">
               <div class="progress-bar-fill ${wStat.isCompleted ? 'is-complete' : ''}" style="width: ${wStat.percentage}%"></div>
             </div>
             <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.35rem;">
               <button type="button" class="btn btn-secondary btn-sm" id="btn-set-current-week" data-set-current-week="${mod.week}">
                 ${state.profile.currentWeek === mod.week ? '★ Current Active Week' : 'Set as Current Week'}
               </button>
-              <button type="button" class="btn ${wStat.manualCompleted ? 'btn-sage' : 'btn-terracotta'} btn-sm" id="btn-toggle-week-complete" data-toggle-week-complete="${mod.week}">
+              <button type="button" class="btn ${wStat.manualCompleted ? 'btn-sage' : 'btn-blush'} btn-sm" id="btn-toggle-week-complete" data-toggle-week-complete="${mod.week}">
                 ${wStat.isCompleted ? '✓ Week Complete' : 'Mark Week Complete'}
               </button>
             </div>
@@ -443,22 +778,50 @@
         </div>
       </div>
 
+      ${(() => {
+        const rawComm = (state.weeklyCommitments || {})[String(mod.week)] || null;
+        const comm = Progress.calculateCommitmentStats(rawComm, wStat, state.profile.currentWeek);
+        return `
+          <div class="card card-cream" style="margin-bottom: 1.25rem; padding: 1.1rem 1.35rem;">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem;">
+                <span class="journal-hand-note">week ${mod.week} commitment:</span>
+                ${commitmentStatusBadge(comm)}
+                ${
+                  comm.hasCommitment
+                    ? `<span style="font-size: 0.84rem; color: var(--text-secondary);"><strong>${comm.actualHours}/${comm.targetHours} hrs</strong> · <strong>${comm.completedTasks}/${comm.targetTasks} tasks</strong> · ${escapeHtml(comm.focusSkill)} (${comm.achievementPercentage}%)</span>`
+                    : `<span style="font-size: 0.84rem; color: var(--text-muted);">No weekly hours or task target set yet.</span>`
+                }
+              </div>
+              <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                ${comm.hasCommitment ? `<button type="button" class="btn btn-sage btn-sm" data-add-study-hours="0.5" data-commitment-week="${mod.week}">+0.5h Studied</button>` : ''}
+                <button type="button" class="btn btn-secondary btn-sm" data-edit-commitment="${mod.week}">
+                  ${comm.hasCommitment ? 'Edit Commitment' : `Set Week ${mod.week} Commitment`}
+                </button>
+                <button type="button" class="btn btn-blush btn-sm" data-edit-review="${mod.week}">
+                  ${(state.weeklyReviews || {})[String(mod.week)] ? 'Edit Weekly Review' : 'End-of-Week Review'}
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      })()}
+
       <div class="module-detail-grid">
         <!-- LEFT COLUMN: Objectives, Topics, Activities, Exercises, Reading -->
         <div>
-          <!-- Learning Objectives -->
           <div class="card module-section-card">
-            <h3 class="card-title">1. Learning Objectives</h3>
-            <p class="card-subtitle" style="margin-bottom: 0.75rem;">What you will be able to understand and apply by the end of Week ${mod.week}.</p>
-            <ul style="display: grid; gap: 0.45rem; color: var(--text-secondary);">
+            <span class="journal-hand-note">study aims</span>
+            <h3 class="card-title" style="margin-top: 0.1rem;">1. Learning Objectives</h3>
+            <p class="card-subtitle" style="margin-bottom: 0.8rem;">What you will understand and apply by the end of Week ${mod.week}.</p>
+            <ul style="display: grid; gap: 0.5rem; color: var(--text-secondary);">
               ${mod.objectives.map((obj) => `<li>${escapeHtml(obj)}</li>`).join('')}
             </ul>
           </div>
 
-          <!-- Detailed Topics to Study -->
           <div class="card module-section-card">
             <h3 class="card-title">2. Detailed Topics to Study</h3>
-            <p class="card-subtitle" style="margin-bottom: 0.75rem;">Core concepts covered in this module.</p>
+            <p class="card-subtitle" style="margin-bottom: 0.8rem;">Core concepts explored in this module.</p>
             <ul class="topic-list">
               ${mod.topics
                 .map(
@@ -473,16 +836,14 @@
             </ul>
           </div>
 
-          <!-- Weekly Study Activities -->
-          <div class="card module-section-card">
+          <div class="card module-section-card card-cream">
             <h3 class="card-title">3. Weekly Study Plan (${escapeHtml(mod.estimatedHours)})</h3>
-            <p class="card-subtitle" style="margin-bottom: 0.75rem;">Suggested step-by-step pacing across 4 calm study sessions.</p>
-            <ol style="display: grid; gap: 0.5rem; color: var(--text-secondary);">
+            <p class="card-subtitle" style="margin-bottom: 0.8rem;">Gentle pacing across 4 focused study sessions.</p>
+            <ol style="display: grid; gap: 0.55rem; color: var(--text-secondary);">
               ${mod.activities.map((act) => `<li>${escapeHtml(act)}</li>`).join('')}
             </ol>
           </div>
 
-          <!-- Recommended Reading -->
           <div class="card module-section-card">
             <div class="card-header" style="margin-bottom: 0.65rem;">
               <div>
@@ -496,15 +857,15 @@
             </ul>
           </div>
 
-          <!-- Practical Learning Exercises -->
-          <div class="card module-section-card">
-            <h3 class="card-title">5. Practical Learning Exercises</h3>
-            <p class="card-subtitle" style="margin-bottom: 0.75rem;">Active exercises to move beyond passive reading.</p>
-            <ul style="display: grid; gap: 0.6rem; list-style: none; padding: 0;">
+          <div class="card module-section-card card-blush">
+            <span class="journal-hand-note">hands-on practice</span>
+            <h3 class="card-title" style="margin-top: 0.1rem;">5. Practical Learning Exercises</h3>
+            <p class="card-subtitle" style="margin-bottom: 0.8rem;">Active exercises to move beyond passive reading.</p>
+            <ul style="display: grid; gap: 0.65rem; list-style: none; padding: 0;">
               ${mod.practicalExercises
                 .map(
                   (ex) => `
-                  <li class="topic-card" style="background: var(--terracotta-light); border-color: rgba(217, 154, 104, 0.3);">
+                  <li class="topic-card" style="background: rgba(255, 253, 249, 0.88); border-color: var(--blush-border);">
                     <p style="color: var(--text-primary);">${escapeHtml(ex)}</p>
                   </li>
                 `
@@ -516,9 +877,8 @@
 
         <!-- RIGHT COLUMN: Checklist, Deliverables, Reflection Questions & Quick Journal, Evidence Submission -->
         <div>
-          <!-- Interactive Task Checklist -->
           <div class="card module-section-card">
-            <div class="card-header" style="margin-bottom: 0.75rem;">
+            <div class="card-header" style="margin-bottom: 0.8rem;">
               <div>
                 <h3 class="card-title">6. Task Checklist</h3>
                 <p class="card-subtitle">Ticking items automatically updates your overall progress.</p>
@@ -551,24 +911,23 @@
             </ul>
           </div>
 
-          <!-- Expected Deliverables -->
-          <div class="card module-section-card">
+          <div class="card module-section-card card-cream">
             <h3 class="card-title">7. Expected Deliverables</h3>
-            <p class="card-subtitle" style="margin-bottom: 0.7rem;">Outputs to create and link as learning evidence.</p>
-            <ul style="display: grid; gap: 0.4rem; color: var(--text-secondary);">
+            <p class="card-subtitle" style="margin-bottom: 0.75rem;">Outputs to create and link as learning evidence.</p>
+            <ul style="display: grid; gap: 0.45rem; color: var(--text-secondary);">
               ${mod.deliverables.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}
             </ul>
           </div>
 
-          <!-- Reflection Questions + Inline Journal Entry -->
-          <div class="card module-section-card">
-            <h3 class="card-title">8. Reflection Questions</h3>
-            <p class="card-subtitle" style="margin-bottom: 0.7rem;">Reflect deeply on what you learned and how it shapes your goals.</p>
+          <div class="card module-section-card journal-entry-card">
+            <span class="journal-hand-note">pause &amp; reflect</span>
+            <h3 class="card-title" style="margin-top: 0.1rem;">8. Reflection Questions</h3>
+            <p class="card-subtitle" style="margin-bottom: 0.75rem;">Reflect thoughtfully on what you learned and how it shapes your goals.</p>
             <ol style="display: grid; gap: 0.45rem; color: var(--text-secondary); margin-bottom: 1rem;">
               ${mod.reflectionQuestions.map((q) => `<li>${escapeHtml(q)}</li>`).join('')}
             </ol>
 
-            <form id="module-reflection-form" data-week="${mod.week}" style="border-top: 1px solid var(--border-subtle); padding-top: 0.9rem;">
+            <form id="module-reflection-form" data-week="${mod.week}" style="border-top: 1px solid var(--border-subtle); padding-top: 0.95rem;">
               <div class="field-group">
                 <label class="field-label" for="mod-ref-prompt">Prompt to Reflect On</label>
                 <select id="mod-ref-prompt" class="select" style="width: 100%;">
@@ -585,13 +944,13 @@
 
             ${
               weekReflections.length
-                ? `<div style="margin-top: 1rem; display: grid; gap: 0.55rem;">
-                    <div style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted);">SAVED WEEK ${mod.week} REFLECTIONS (${weekReflections.length})</div>
+                ? `<div style="margin-top: 1.05rem; display: grid; gap: 0.6rem;">
+                    <div style="font-size: 0.76rem; font-weight: 700; color: var(--text-muted); letter-spacing: 0.04em;">SAVED WEEK ${mod.week} REFLECTIONS (${weekReflections.length})</div>
                     ${weekReflections
                       .map(
                         (r) => `
                         <div class="entry-item">
-                          <div style="font-size: 0.78rem; font-weight: 600; color: var(--muted-blue-dark);">${escapeHtml(r.promptQuestion || 'Personal Reflection')}</div>
+                          <div style="font-size: 0.79rem; font-weight: 600; color: var(--muted-blue-dark);">${escapeHtml(r.promptQuestion || 'Personal Reflection')}</div>
                           <div style="font-size: 0.86rem; white-space: pre-wrap;">${escapeHtml(r.content)}</div>
                           <div style="font-size: 0.74rem; color: var(--text-muted);">${escapeHtml(Progress.formatTimestamp(r.updatedAt))}</div>
                         </div>
@@ -603,10 +962,9 @@
             }
           </div>
 
-          <!-- Evidence Submission Section -->
           <div class="card module-section-card">
             <h3 class="card-title">9. Evidence Submission</h3>
-            <p class="card-subtitle" style="margin-bottom: 0.85rem;">Save links to your notes, slides, worksheets, or study documents (e.g., Google Docs, Notion, GitHub, Drive).</p>
+            <p class="card-subtitle" style="margin-bottom: 0.85rem;">Save links to your notes, slides, worksheets, or study documents (Google Docs, Notion, Drive, GitHub).</p>
 
             <form id="module-evidence-form" data-week="${mod.week}">
               <div class="field-group">
@@ -657,6 +1015,1196 @@
   }
 
   /**
+   * 3B. WEEKLY COMMITMENTS VIEW
+   */
+  function renderCommitments(ctx) {
+    const { state, modules, stats, filters } = ctx;
+    const summary = Progress.calculateAllCommitmentsSummary(state, modules);
+    const formWeek = Progress.clampWeek(filters.commitmentWeek || stats.activeWeek);
+    const statusFilter = filters.commitmentStatus || 'all';
+
+    const selectedEntry = (state.weeklyCommitments || {})[String(formWeek)] || null;
+    const selectedMod = modules.find((m) => m.week === formWeek) || modules[0];
+    const selectedWeekStats = stats.weekStats.find((w) => w.week === formWeek);
+    const selectedStats = Progress.calculateCommitmentStats(selectedEntry, selectedWeekStats, stats.activeWeek);
+
+    const savedList = summary.perWeek.filter((c) => {
+      if (!c.hasCommitment) return false;
+      if (statusFilter !== 'all' && c.status !== statusFilter) return false;
+      return true;
+    });
+
+    return `
+      <!-- Top Summary Header & Status Filter -->
+      <div class="card card-blush has-doodle-corner" style="margin-bottom: 1.45rem;">
+        ${Doodles.botanicalCorner('is-top-right')}
+        <div class="card-header" style="margin-bottom: 0.9rem; position: relative; z-index: 1;">
+          <div>
+            <span class="journal-hand-note">intentional weekly pacing</span>
+            <div class="heading-underline-wrap" style="display: block;">
+              <h2 class="serif-title" style="font-size: 1.65rem; margin: 0.1rem 0 0;">Weekly Commitment System</h2>
+              ${Doodles.handUnderline()}
+            </div>
+            <p class="card-subtitle" style="margin-top: 0.45rem;">Set weekly learning-hour and task targets, track actual progress, and review previous commitments.</p>
+          </div>
+          <span class="badge badge-sage">${summary.totalCommitments} / 12 Weeks Planned</span>
+        </div>
+
+        <div class="grid-4" style="position: relative; z-index: 1;">
+          <div class="commitment-metric-box" style="background: rgba(255,253,249,0.88);">
+            <span class="commitment-metric-label">Commitments Set</span>
+            <span class="commitment-metric-val">${summary.totalCommitments} <span style="font-size: 0.88rem; color: var(--text-muted); font-weight: 500;">/ 12</span></span>
+          </div>
+          <div class="commitment-metric-box" style="background: rgba(255,253,249,0.88);">
+            <span class="commitment-metric-label">Goal Achieved</span>
+            <span class="commitment-metric-val" style="color: var(--status-success);">${summary.achievedCount}</span>
+          </div>
+          <div class="commitment-metric-box" style="background: rgba(255,253,249,0.88);">
+            <span class="commitment-metric-label">On Track</span>
+            <span class="commitment-metric-val" style="color: var(--sage-dark);">${summary.onTrackCount}</span>
+          </div>
+          <div class="commitment-metric-box" style="background: rgba(255,253,249,0.88);">
+            <span class="commitment-metric-label">Needs Attention</span>
+            <span class="commitment-metric-val" style="color: var(--terracotta-dark);">${summary.attentionCount}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="dashboard-split">
+        <!-- Left: Selected Week Comparison + Previous Commitments Review -->
+        <div style="display: flex; flex-direction: column; gap: 1.4rem;">
+          <!-- Selected Week Progress & Target vs Actual Comparison -->
+          <div class="card card-cream">
+            <div class="card-header">
+              <div>
+                <span class="journal-hand-note">week ${formWeek} comparison</span>
+                <div class="heading-doodle-row" style="margin-top: 0.1rem;">
+                  <h3 class="card-title">Week ${formWeek}: ${escapeHtml(selectedMod.title)}</h3>
+                  ${Doodles.flower()}
+                </div>
+                <p class="card-subtitle">${selectedStats.hasCommitment ? `Focus Skill: ${escapeHtml(selectedStats.focusSkill)}` : 'Save a commitment on the right to start comparing targets.'}</p>
+              </div>
+              ${commitmentStatusBadge(selectedStats)}
+            </div>
+
+            ${
+              selectedStats.weeklyObjective
+                ? `<p style="font-size: 0.9rem; background: var(--surface-card); border-left: 3px solid var(--sage); padding: 0.7rem 0.95rem; border-radius: var(--radius-sm); margin-bottom: 1rem;"><strong>Weekly Objective:</strong> ${escapeHtml(selectedStats.weeklyObjective)}</p>`
+                : ''
+            }
+
+            <div class="commitment-comparison-grid">
+              <div class="commitment-metric-box" style="background: var(--surface-card);">
+                <span class="commitment-metric-label">Learning Hours</span>
+                <span class="commitment-metric-val">${selectedStats.actualHours} / ${selectedStats.targetHours} hrs</span>
+                <div class="progress-bar-track is-sm" role="progressbar" aria-valuenow="${selectedStats.hoursPercentage}" aria-valuemin="0" aria-valuemax="100">
+                  <div class="progress-bar-fill ${selectedStats.hoursPercentage >= 100 ? 'is-complete' : ''}" style="width: ${selectedStats.hoursPercentage}%"></div>
+                </div>
+                <span style="font-size: 0.76rem; color: var(--text-muted);">${selectedStats.hoursPercentage}% of hour target</span>
+              </div>
+
+              <div class="commitment-metric-box" style="background: var(--surface-card);">
+                <span class="commitment-metric-label">Tasks Completed</span>
+                <span class="commitment-metric-val">${selectedStats.completedTasks} / ${selectedStats.targetTasks} tasks</span>
+                <div class="progress-bar-track is-sm" role="progressbar" aria-valuenow="${selectedStats.tasksPercentage}" aria-valuemin="0" aria-valuemax="100">
+                  <div class="progress-bar-fill ${selectedStats.tasksPercentage >= 100 ? 'is-complete' : ''}" style="width: ${selectedStats.tasksPercentage}%"></div>
+                </div>
+                <span style="font-size: 0.76rem; color: var(--text-muted);">${selectedStats.tasksPercentage}% of task target</span>
+              </div>
+
+              <div class="commitment-metric-box" style="background: var(--surface-card);">
+                <span class="commitment-metric-label">Goal Achievement</span>
+                <span class="commitment-metric-val" style="color: var(--muted-blue-dark);">${selectedStats.achievementPercentage}%</span>
+                <div class="progress-bar-track is-sm" role="progressbar" aria-valuenow="${selectedStats.achievementPercentage}" aria-valuemin="0" aria-valuemax="100">
+                  <div class="progress-bar-fill ${selectedStats.achievementPercentage >= 100 ? 'is-complete' : ''}" style="width: ${selectedStats.achievementPercentage}%"></div>
+                </div>
+                <span style="font-size: 0.76rem; color: var(--text-muted);">Combined hours &amp; tasks</span>
+              </div>
+            </div>
+
+            <div style="display: flex; gap: 0.55rem; flex-wrap: wrap; margin-top: 1rem;">
+              ${
+                selectedStats.hasCommitment
+                  ? `<button type="button" class="btn btn-sage btn-sm" data-add-study-hours="0.5" data-commitment-week="${formWeek}">+0.5h Study Logged</button>
+                     <button type="button" class="btn btn-secondary btn-sm" data-add-study-hours="1" data-commitment-week="${formWeek}">+1h Study Logged</button>`
+                  : ''
+              }
+              <button type="button" class="btn btn-secondary btn-sm" data-open-week="${formWeek}">Open Week ${formWeek} Checklist →</button>
+            </div>
+          </div>
+
+          <!-- Previous & Saved Weekly Commitments -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Saved &amp; Previous Weekly Commitments</h3>
+                <p class="card-subtitle">Review your targets, actual study hours, and achievement across weeks.</p>
+              </div>
+              <select id="commitment-status-filter" class="select" aria-label="Filter commitments by status">
+                <option value="all" ${statusFilter === 'all' ? 'selected' : ''}>All Statuses</option>
+                <option value="Goal Achieved" ${statusFilter === 'Goal Achieved' ? 'selected' : ''}>Goal Achieved</option>
+                <option value="On Track" ${statusFilter === 'On Track' ? 'selected' : ''}>On Track</option>
+                <option value="Needs Attention" ${statusFilter === 'Needs Attention' ? 'selected' : ''}>Needs Attention</option>
+              </select>
+            </div>
+
+            <div style="display: grid; gap: 0.85rem;">
+              ${
+                savedList.length
+                  ? savedList
+                      .map(
+                        (c) => `
+                        <article class="entry-item" style="background: var(--surface-card);">
+                          <div class="entry-header">
+                            <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                              <span class="badge badge-blue">Week ${c.weekNumber}: ${escapeHtml(c.weekTitle)}</span>
+                              <span class="badge badge-sage">${escapeHtml(c.focusSkill)}</span>
+                            </div>
+                            ${commitmentStatusBadge(c)}
+                          </div>
+
+                          ${c.weeklyObjective ? `<p style="font-size: 0.88rem; color: var(--text-primary); margin: 0.2rem 0 0.45rem;">${escapeHtml(c.weeklyObjective)}</p>` : ''}
+
+                          <div style="display: flex; flex-wrap: wrap; gap: 1rem; font-size: 0.82rem; color: var(--text-secondary);">
+                            <span>Hours: <strong>${c.actualHours} / ${c.targetHours} hrs</strong></span>
+                            <span>Tasks: <strong>${c.completedTasks} / ${c.targetTasks}</strong></span>
+                            <span>Achievement: <strong>${c.achievementPercentage}%</strong></span>
+                          </div>
+
+                          <div class="progress-bar-track is-sm" style="margin: 0.25rem 0 0.45rem;" role="progressbar" aria-valuenow="${c.achievementPercentage}" aria-valuemin="0" aria-valuemax="100">
+                            <div class="progress-bar-fill ${c.achievementPercentage >= 100 ? 'is-complete' : ''}" style="width: ${c.achievementPercentage}%"></div>
+                          </div>
+
+                          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+                            <button type="button" class="btn btn-secondary btn-sm" data-edit-commitment="${c.weekNumber}">Edit</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-open-week="${c.weekNumber}">Open Module</button>
+                            <button type="button" class="btn btn-danger-soft btn-sm" data-delete-commitment="${c.weekNumber}" style="margin-left: auto;">Delete</button>
+                          </div>
+                        </article>
+                      `
+                      )
+                      .join('')
+                  : `<div class="empty-state">No commitments match this filter yet. Use the form on the right to create your first weekly commitment.</div>`
+              }
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Set / Edit Weekly Commitment Form -->
+        <div class="card card-cream card-taped sticky-panel">
+          <span class="paper-tape" aria-hidden="true"></span>
+          <span class="journal-hand-note">${selectedEntry ? `editing week ${formWeek}` : `plan week ${formWeek}`}</span>
+          <h3 class="card-title" style="margin-top: 0.1rem;">${selectedEntry ? `Edit Week ${formWeek} Commitment` : `Set Week ${formWeek} Commitment`}</h3>
+          <p class="card-subtitle" style="margin-bottom: 1rem;">Commitments sync to Supabase and work offline in localStorage.</p>
+
+          <form id="commitment-form">
+            <div class="field-group">
+              <label class="field-label" for="commitment-form-week">Learning Week</label>
+              <select id="commitment-form-week" class="select" style="width: 100%;">
+                ${modules
+                  .map(
+                    (m) =>
+                      `<option value="${m.week}" ${m.week === formWeek ? 'selected' : ''}>Week ${m.week}: ${escapeHtml(m.title)}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+
+            <div class="grid-2" style="gap: 0.75rem;">
+              <div class="field-group" style="margin-bottom: 0.5rem;">
+                <label class="field-label" for="commitment-target-hours">Target Hours</label>
+                <input
+                  id="commitment-target-hours"
+                  class="input"
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="40"
+                  required
+                  value="${selectedEntry ? selectedEntry.targetHours : 5}"
+                />
+              </div>
+              <div class="field-group" style="margin-bottom: 0.5rem;">
+                <label class="field-label" for="commitment-actual-hours">Actual Hours</label>
+                <input
+                  id="commitment-actual-hours"
+                  class="input"
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  required
+                  value="${selectedEntry ? selectedEntry.actualHours : 0}"
+                />
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="commitment-target-tasks">Weekly Task Target (module has ${selectedMod.tasks.length} tasks)</label>
+              <input
+                id="commitment-target-tasks"
+                class="input"
+                type="number"
+                step="1"
+                min="1"
+                max="20"
+                required
+                value="${selectedEntry ? selectedEntry.targetTasks : selectedMod.tasks.length}"
+              />
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="commitment-focus-skill">Learning Focus / Skill</label>
+              <select id="commitment-focus-skill" class="select" style="width: 100%;">
+                ${Progress.PSYCHOLOGY_FOCUS_SKILLS.map(
+                  (skill) =>
+                    `<option value="${escapeHtml(skill)}" ${selectedEntry && selectedEntry.focusSkill === skill ? 'selected' : ''}>${escapeHtml(skill)}</option>`
+                ).join('')}
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="commitment-objective">Weekly Learning Objective</label>
+              <textarea
+                id="commitment-objective"
+                class="textarea"
+                style="min-height: 96px;"
+                required
+                placeholder="What is your concrete personal focus for Week ${formWeek}?"
+              >${escapeHtml(selectedEntry ? selectedEntry.weeklyObjective : '')}</textarea>
+            </div>
+
+            <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+              <button type="submit" class="btn btn-primary" style="flex: 1;">
+                ${selectedEntry ? 'Update Commitment' : 'Save Commitment'}
+              </button>
+              ${
+                selectedEntry
+                  ? `<button type="button" class="btn btn-danger-soft" data-delete-commitment="${formWeek}">Delete</button>`
+                  : ''
+              }
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * 3D. ACCOUNTABILITY SCORECARD VIEW
+   */
+  function renderAccountability(ctx) {
+    const { state, modules } = ctx;
+    const sc = Progress.calculateAccountabilityScorecard(state, modules);
+
+    // Task proportion bar percentages
+    const totalT = sc.totalTasks || 1;
+    const donePct = Math.round((sc.completedTasks / totalT) * 100);
+    const overduePct = Math.round((sc.overdueCount / totalT) * 100);
+    const pendingOnPacePct = Math.max(0, 100 - donePct - overduePct);
+
+    // Build 12-week SVG progress trend chart geometry (viewBox 620 x 195)
+    const chartW = 620;
+    const chartH = 185;
+    const padLeft = 36;
+    const padTop = 18;
+    const plotH = 128;
+    const stepX = (chartW - padLeft - 16) / 12;
+
+    const trendPoints = sc.weeklySummaries.map((w, idx) => {
+      const cx = padLeft + idx * stepX + stepX / 2;
+      const barH = Math.round((w.taskPercentage / 100) * plotH);
+      const cy = padTop + plotH - barH;
+      return { ...w, cx, cy, barH };
+    });
+
+    const polylineStr = trendPoints.map((p) => `${p.cx.toFixed(1)},${p.cy.toFixed(1)}`).join(' ');
+
+    const trendSvg = `
+      <svg class="scorecard-svg-chart" viewBox="0 0 ${chartW} ${chartH}" role="img" aria-label="12-week learning progress trend chart">
+        <!-- Horizontal Reference Lines -->
+        <line x1="${padLeft}" y1="${padTop}" x2="${chartW - 12}" y2="${padTop}" stroke="#E6E1D5" stroke-dasharray="3 4" />
+        <line x1="${padLeft}" y1="${padTop + plotH / 2}" x2="${chartW - 12}" y2="${padTop + plotH / 2}" stroke="#E6E1D5" stroke-dasharray="3 4" />
+        <line x1="${padLeft}" y1="${padTop + plotH}" x2="${chartW - 12}" y2="${padTop + plotH}" stroke="#CCC4B4" />
+
+        <text x="4" y="${padTop + 4}" font-size="10" fill="#5E6963">100%</text>
+        <text x="10" y="${padTop + plotH / 2 + 4}" font-size="10" fill="#5E6963">50%</text>
+        <text x="16" y="${padTop + plotH + 4}" font-size="10" fill="#5E6963">0%</text>
+
+        <!-- Weekly Task Completion Bars -->
+        ${trendPoints
+          .map((p) => {
+            const barWidth = 22;
+            const bx = p.cx - barWidth / 2;
+            const fill = p.isActiveWeek
+              ? '#D99A68'
+              : p.taskPercentage >= 100
+              ? '#4F8469'
+              : '#6F9584';
+            const opacity = p.taskPercentage === 0 ? '0.25' : '0.85';
+            const minDisplayH = Math.max(4, p.barH);
+            const by = padTop + plotH - minDisplayH;
+            return `
+              <g>
+                <title>Week ${p.week}: ${escapeHtml(p.title)} — ${p.taskPercentage}% tasks (${p.completedTasks}/${p.totalTasks}), ${p.loggedHours} hrs</title>
+                <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barWidth}" height="${minDisplayH}" rx="6" fill="${fill}" fill-opacity="${opacity}" />
+                <text x="${p.cx.toFixed(1)}" y="${padTop + plotH + 17}" text-anchor="middle" font-size="11" font-weight="${p.isActiveWeek ? '700' : '500'}" fill="${p.isActiveWeek ? '#96582B' : '#48554F'}">W${p.week}</text>
+              </g>
+            `;
+          })
+          .join('')}
+
+        <!-- Connecting Trend Line -->
+        <polyline
+          fill="none"
+          stroke="#527F78"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          points="${polylineStr}"
+        />
+        ${trendPoints
+          .map(
+            (p) =>
+              `<circle cx="${p.cx.toFixed(1)}" cy="${p.cy.toFixed(1)}" r="3.4" fill="#FFFDF9" stroke="#527F78" stroke-width="1.8" />`
+          )
+          .join('')}
+      </svg>
+    `;
+
+    // Study Hours Chart across weeks with targets or logged hours
+    const maxHoursScale = Math.max(
+      6,
+      ...sc.weeklySummaries.map((w) => Math.max(w.loggedHours || 0, w.targetHours || 0))
+    );
+
+    const hoursChartHtml = sc.weeklySummaries
+      .map((w) => {
+        const loggedPct = Math.min(100, Math.round((w.loggedHours / maxHoursScale) * 100));
+        const targetLabel = w.targetHours !== null ? `${w.targetHours}h target` : 'No target set';
+        return `
+          <div style="display: grid; grid-template-columns: 74px 1fr auto; gap: 0.65rem; align-items: center; font-size: 0.8rem;">
+            <button type="button" data-open-week="${w.week}" style="background: none; border: none; padding: 0; text-align: left; font-weight: ${w.isActiveWeek ? '700' : '600'}; color: var(--text-primary);">
+              Week ${w.week}${w.isActiveWeek ? ' ★' : ''}
+            </button>
+            <div class="progress-bar-track is-sm" role="progressbar" aria-valuenow="${loggedPct}" aria-valuemin="0" aria-valuemax="100" aria-label="Week ${w.week} logged hours">
+              <div class="progress-bar-fill ${w.targetHours !== null && w.loggedHours >= w.targetHours ? 'is-complete' : ''}" style="width: ${loggedPct}%"></div>
+            </div>
+            <span style="color: var(--text-secondary); white-space: nowrap;">
+              <strong>${w.loggedHours}h</strong> <span style="color: var(--text-muted);">(${targetLabel})</span>
+            </span>
+          </div>
+        `;
+      })
+      .join('');
+
+    return `
+      <!-- Top Scorecard Header & Core Metrics -->
+      <div class="card card-blush has-doodle-corner" style="margin-bottom: 1.45rem;">
+        ${Doodles.botanicalCorner('is-top-right')}
+        <div class="card-header" style="margin-bottom: 1rem; position: relative; z-index: 1;">
+          <div>
+            <div class="heading-doodle-row">
+              <span class="journal-hand-note">honest progress overview</span>
+              ${Doodles.sparkle()}
+            </div>
+            <div class="heading-underline-wrap" style="display: block;">
+              <h2 class="serif-title" style="font-size: 1.65rem; margin: 0.1rem 0 0;">Accountability Scorecard</h2>
+              ${Doodles.handUnderline()}
+            </div>
+            <p class="card-subtitle" style="margin-top: 0.45rem;">Calculated exclusively from your real tasks, weekly commitments, and daily check-in records.</p>
+          </div>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <button type="button" class="btn btn-sage btn-sm" data-nav-jump="checkins">Log Daily Check-in</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="commitments">Manage Commitments</button>
+          </div>
+        </div>
+
+        <div class="grid-4" style="position: relative; z-index: 1;">
+          <div class="card stat-card is-sage" style="padding: 1rem 1.1rem;">
+            <div class="stat-label">Completed Tasks</div>
+            <div class="stat-value">${sc.completedTasks} <span style="font-size: 0.95rem; color: var(--text-muted); font-weight: 500;">/ ${sc.totalTasks}</span></div>
+            <div class="stat-foot">${sc.overallTaskPercentage}% overall checklist</div>
+          </div>
+
+          <div class="card stat-card" style="padding: 1rem 1.1rem;">
+            <div class="stat-label">Pending &amp; Overdue</div>
+            <div class="stat-value">${sc.pendingTasks}</div>
+            <div class="stat-foot">${sc.overdueCount} overdue from earlier weeks</div>
+          </div>
+
+          <div class="card stat-card is-blush" style="padding: 1rem 1.1rem;">
+            <div class="stat-label">Week ${sc.activeWeek} Hours</div>
+            <div class="stat-value">${sc.currentWeekHours} <span style="font-size: 0.95rem; color: var(--text-muted); font-weight: 500;">hrs</span></div>
+            <div class="stat-foot">${sc.currentWeekTargetHours !== null ? `Target: ${sc.currentWeekTargetHours} hrs` : 'No target set for Week ' + sc.activeWeek}</div>
+          </div>
+
+          <div class="card stat-card card-cream" style="padding: 1rem 1.1rem;">
+            <div class="stat-label">Commitments</div>
+            <div class="stat-value">${sc.commitmentsAchieved} <span style="font-size: 0.95rem; color: var(--text-muted); font-weight: 500;">/ ${sc.commitmentsSet}</span></div>
+            <div class="stat-foot">
+              ${sc.averageCommitmentAchievement !== null ? `Avg. score: ${sc.averageCommitmentAchievement}%` : 'No commitments set yet'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Task Distribution & Overdue Status -->
+      <div class="card" style="margin-bottom: 1.45rem;">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Task Accountability Breakdown</h3>
+            <p class="card-subtitle">Proportion of completed tasks, overdue earlier-week tasks, and upcoming pending tasks.</p>
+          </div>
+          <span class="badge badge-sage">${sc.completedWeeks} / 12 Weeks Complete</span>
+        </div>
+
+        <div class="task-proportion-bar" role="img" aria-label="Task breakdown: ${sc.completedTasks} completed, ${sc.overdueCount} overdue, ${sc.pendingTasks - sc.overdueCount} upcoming pending">
+          <div class="task-prop-completed" style="width: ${donePct}%"></div>
+          <div class="task-prop-overdue" style="width: ${overduePct}%"></div>
+          <div class="task-prop-pending" style="width: ${pendingOnPacePct}%"></div>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 0.75rem; font-size: 0.82rem; color: var(--text-secondary);">
+          <span><strong style="color: var(--sage-dark);">● Completed:</strong> ${sc.completedTasks} (${donePct}%)</span>
+          <span><strong style="color: var(--terracotta-dark);">● Overdue (earlier weeks):</strong> ${sc.overdueCount}</span>
+          <span><strong style="color: var(--muted-blue-dark);">● Pending (Week ${sc.activeWeek}–12):</strong> ${Math.max(0, sc.pendingTasks - sc.overdueCount)}</span>
+        </div>
+
+        ${
+          sc.overdueCount > 0
+            ? `<div class="callout callout-warm" style="margin-top: 0.95rem; margin-bottom: 0;">
+                <div style="width: 100%;">
+                  <strong>Overdue tasks needing attention (${sc.overdueCount}):</strong>
+                  <div style="display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.5rem;">
+                    ${Array.from(new Set(sc.overdueTasks.map((t) => t.week)))
+                      .map(
+                        (wk) =>
+                          `<button type="button" class="btn btn-terracotta btn-sm" data-open-week="${wk}">Review Week ${wk}</button>`
+                      )
+                      .join('')}
+                  </div>
+                </div>
+              </div>`
+            : ''
+        }
+      </div>
+
+      <!-- Charts Split: 12-Week Progress Trend SVG + Weekly Study Hours vs Target -->
+      <div class="grid-2" style="margin-bottom: 1.45rem;">
+        <div class="card card-cream">
+          <div class="card-header">
+            <div>
+              <span class="journal-hand-note">12-week trajectory</span>
+              <h3 class="card-title" style="margin-top: 0.1rem;">Weekly Learning Progress Trend</h3>
+              <p class="card-subtitle">Task completion percentage across Weeks 1–12 (active week highlighted in terracotta).</p>
+            </div>
+          </div>
+          <div class="scorecard-chart-wrap">
+            ${trendSvg}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <span class="journal-hand-note">time invested</span>
+              <h3 class="card-title" style="margin-top: 0.1rem;">Weekly Learning Hours vs. Target</h3>
+              <p class="card-subtitle">Total logged: ${sc.totalLoggedHours} hrs (from commitments &amp; daily check-ins).</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="commitments">Set Targets</button>
+          </div>
+          <div style="display: grid; gap: 0.55rem;">
+            ${hoursChartHtml}
+          </div>
+        </div>
+      </div>
+
+      <!-- Weekly Summaries (All 12 Weeks) -->
+      <div class="card" style="margin-bottom: 1.45rem;">
+        <div class="card-header">
+          <div>
+            <div class="heading-doodle-row">
+              <h3 class="card-title">Weekly Summaries (Weeks 1–12)</h3>
+              ${Doodles.flower()}
+            </div>
+            <p class="card-subtitle">Targets, logged study hours, check-ins, and commitment status per module.</p>
+          </div>
+        </div>
+
+        <div class="weekly-summary-list">
+          ${sc.weeklySummaries
+            .map(
+              (w) => `
+              <div class="weekly-summary-row ${w.isActiveWeek ? 'is-active' : ''}">
+                <div>
+                  <div style="font-weight: 700; font-size: 0.92rem; color: var(--text-primary);">
+                    Week ${w.week}: ${escapeHtml(w.title)} ${w.isActiveWeek ? '<span class="badge badge-blush" style="margin-left: 0.3rem;">Current</span>' : ''}
+                  </div>
+                  <div class="progress-bar-track is-sm" style="margin-top: 0.4rem;" role="progressbar" aria-valuenow="${w.taskPercentage}" aria-valuemin="0" aria-valuemax="100">
+                    <div class="progress-bar-fill ${w.taskPercentage >= 100 ? 'is-complete' : ''}" style="width: ${w.taskPercentage}%"></div>
+                  </div>
+                </div>
+
+                <div style="font-size: 0.82rem; color: var(--text-secondary);">
+                  <div><strong>${w.completedTasks}/${w.totalTasks}</strong> tasks (${w.taskPercentage}%)</div>
+                  <div><strong>${w.checkinCount}</strong> check-in${w.checkinCount === 1 ? '' : 's'}</div>
+                </div>
+
+                <div style="font-size: 0.82rem; color: var(--text-secondary);">
+                  <div><strong>${w.loggedHours}h</strong> ${w.targetHours !== null ? `/ ${w.targetHours}h target` : '(no target set)'}</div>
+                  <div>Goal score: <strong>${w.achievementPercentage !== null ? `${w.achievementPercentage}%` : '—'}</strong></div>
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap;">
+                  <span class="commitment-status-pill is-${escapeHtml(w.commitmentTone)}">${escapeHtml(w.commitmentStatus)}</span>
+                  <button type="button" class="btn btn-secondary btn-sm" data-open-week="${w.week}">Open</button>
+                </div>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <!-- Bottom Split: Daily Check-in History & Recent Activity -->
+      <div class="grid-2">
+        <div class="card card-cream">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Daily Check-in History</h3>
+              <p class="card-subtitle">${sc.totalCheckins} entries · ${sc.totalCheckinMinutes} min (${sc.totalCheckinHours} hrs) logged</p>
+            </div>
+            <button type="button" class="btn btn-sage btn-sm" data-nav-jump="checkins">Check-ins</button>
+          </div>
+          ${
+            sc.recentCheckins.length
+              ? `<div style="display: grid; gap: 0.7rem;">
+                  ${sc.recentCheckins
+                    .map(
+                      (c) => `
+                      <div class="entry-item" style="background: var(--surface-card);">
+                        <div class="entry-header">
+                          <span class="badge badge-sage">${escapeHtml(c.checkinDate)}</span>
+                          <span class="badge badge-blush">${c.durationMinutes} min</span>
+                        </div>
+                        <strong style="font-size: 0.92rem;">${escapeHtml(c.learningTopic)}</strong>
+                        <p style="font-size: 0.84rem; margin: 0;">${escapeHtml(c.whatLearned)}</p>
+                        <button type="button" class="btn btn-secondary btn-sm" style="align-self: flex-start;" data-edit-checkin="${escapeHtml(c.checkinDate)}">Edit</button>
+                      </div>
+                    `
+                    )
+                    .join('')}
+                </div>`
+              : `<div class="empty-state">No daily check-ins logged yet. Record your first study check-in to build your accountability log.</div>`
+          }
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Recent Learning Activity</h3>
+              <p class="card-subtitle">Latest saved progress across tasks, check-ins, commitments, reflections, and evidence.</p>
+            </div>
+          </div>
+          ${
+            sc.recentActivity.length
+              ? `<div class="activity-feed">
+                  ${sc.recentActivity
+                    .map((item) => {
+                      const targetAttr =
+                        item.nav === 'module' && item.week
+                          ? `data-open-week="${item.week}"`
+                          : `data-nav-jump="${escapeHtml(item.nav)}"`;
+                      return `
+                        <button type="button" class="activity-item" ${targetAttr}>
+                          <div style="min-width: 0;">
+                            <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin-bottom: 0.2rem;">
+                              <span class="badge badge-sage">${escapeHtml(item.badge)}</span>
+                              <span style="font-size: 0.76rem; color: var(--text-muted);">${escapeHtml(item.detail)}</span>
+                            </div>
+                            <div style="font-weight: 600; font-size: 0.88rem; color: var(--text-primary);">${escapeHtml(item.title)}</div>
+                          </div>
+                          <span style="font-size: 0.74rem; color: var(--text-muted); white-space: nowrap;">${escapeHtml(Progress.formatTimestamp(item.timestamp))}</span>
+                        </button>
+                      `;
+                    })
+                    .join('')}
+                </div>`
+              : `<div class="empty-state">No recent activity recorded yet. Start by completing a task or logging a daily check-in.</div>`
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * 3C. DAILY ACCOUNTABILITY CHECK-IN VIEW
+   */
+  function renderCheckins(ctx) {
+    const { state, modules, stats, filters } = ctx;
+    const checkins = state.dailyCheckins || [];
+    const summary = Progress.calculateDailyCheckinsSummary(checkins);
+    const query = (filters.checkinQuery || '').trim().toLowerCase();
+    const weekFilter = filters.checkinWeek || 'all';
+    const selectedDate = Progress.isValidDateString(filters.checkinDate)
+      ? filters.checkinDate
+      : Progress.getTodayDateString();
+
+    const existingForDate = checkins.find((c) => c.checkinDate === selectedDate) || null;
+    const formWeek = existingForDate
+      ? existingForDate.weekNumber || ''
+      : filters.checkinFormWeek !== undefined
+      ? filters.checkinFormWeek
+      : stats.activeWeek;
+
+    const activeModForChips = modules.find((m) => String(m.week) === String(formWeek || stats.activeWeek)) || modules[0];
+
+    const filtered = checkins.filter((c) => {
+      if (weekFilter !== 'all') {
+        if (weekFilter === 'general' && c.weekNumber !== null) return false;
+        if (weekFilter !== 'general' && String(c.weekNumber) !== String(weekFilter)) return false;
+      }
+      if (!query) return true;
+      return `${c.checkinDate} ${c.learningTopic} ${c.tasksWorked} ${c.whatLearned} ${c.challenges} ${c.nextAction}`
+        .toLowerCase()
+        .includes(query);
+    });
+
+    const topicSuggestions = modules.flatMap((m) => [m.title, ...m.topics.map((t) => t.title)]);
+
+    return `
+      <!-- Top Check-in Overview & Filter Toolbar -->
+      <div class="card card-cream has-doodle-corner" style="margin-bottom: 1.45rem;">
+        ${Doodles.botanicalCorner('is-top-right')}
+        <div class="card-header" style="margin-bottom: 0.9rem; position: relative; z-index: 1;">
+          <div>
+            <div class="heading-doodle-row">
+              <span class="journal-hand-note">daily study log</span>
+              ${Doodles.flower()}
+            </div>
+            <div class="heading-underline-wrap" style="display: block;">
+              <h2 class="serif-title" style="font-size: 1.65rem; margin: 0.1rem 0 0;">Daily Accountability Check-in</h2>
+              ${Doodles.handUnderline()}
+            </div>
+            <p class="card-subtitle" style="margin-top: 0.45rem;">Record one focused check-in per day—saved securely to your account and local backup.</p>
+          </div>
+          <span class="badge ${summary.hasTodayCheckin ? 'badge-success' : 'badge-blush'}">
+            ${summary.hasTodayCheckin ? '✓ Checked in today' : 'Today not logged yet'}
+          </span>
+        </div>
+
+        <div class="grid-3" style="margin-bottom: 1.05rem; position: relative; z-index: 1;">
+          <div class="commitment-metric-box" style="background: rgba(255,253,249,0.9);">
+            <span class="commitment-metric-label">Total Check-ins</span>
+            <span class="commitment-metric-val">${summary.totalCheckins}</span>
+          </div>
+          <div class="commitment-metric-box" style="background: rgba(255,253,249,0.9);">
+            <span class="commitment-metric-label">Study Time Logged</span>
+            <span class="commitment-metric-val">${summary.totalMinutes} min <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 500;">(${summary.totalHours} hrs)</span></span>
+          </div>
+          <div class="commitment-metric-box" style="background: rgba(255,253,249,0.9);">
+            <span class="commitment-metric-label">Latest Check-in</span>
+            <span class="commitment-metric-val" style="font-size: 1.05rem;">${checkins[0] ? escapeHtml(checkins[0].checkinDate) : 'None yet'}</span>
+          </div>
+        </div>
+
+        <div class="toolbar" style="margin-bottom: 0; position: relative; z-index: 1;">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="checkin-search-input" class="input" type="search" placeholder="Search check-ins by topic, takeaway, or challenge..." value="${escapeHtml(filters.checkinQuery || '')}" />
+          </div>
+          <select id="checkin-week-filter" class="select" aria-label="Filter check-ins by week">
+            <option value="all" ${weekFilter === 'all' ? 'selected' : ''}>All Weeks</option>
+            ${modules
+              .map(
+                (m) =>
+                  `<option value="${m.week}" ${String(weekFilter) === String(m.week) ? 'selected' : ''}>Week ${m.week}: ${escapeHtml(m.title)}</option>`
+              )
+              .join('')}
+            <option value="general" ${weekFilter === 'general' ? 'selected' : ''}>General Study</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="dashboard-split">
+        <!-- Left: Check-in History -->
+        <div>
+          <div style="display: grid; gap: 1rem;">
+            ${
+              filtered.length
+                ? filtered
+                    .map((c) => {
+                      const mod = c.weekNumber ? modules.find((m) => m.week === c.weekNumber) : null;
+                      return `
+                        <article class="card journal-entry-card">
+                          <div class="entry-header" style="margin-bottom: 0.55rem;">
+                            <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                              <span class="badge badge-sage">${escapeHtml(c.checkinDate)}</span>
+                              <span class="badge badge-blush">${c.durationMinutes} min</span>
+                              ${mod ? `<span class="badge badge-blue">Week ${mod.week}: ${escapeHtml(mod.title)}</span>` : '<span class="badge badge-neutral">General Study</span>'}
+                            </div>
+                            <span style="font-size: 0.76rem; color: var(--text-muted);">Saved ${escapeHtml(Progress.formatTimestamp(c.updatedAt))}</span>
+                          </div>
+
+                          <h3 class="card-title" style="font-size: 1.12rem; margin-bottom: 0.55rem;">${escapeHtml(c.learningTopic)}</h3>
+
+                          ${
+                            c.tasksWorked
+                              ? `<div style="font-size: 0.85rem; margin-bottom: 0.45rem;"><strong>Tasks worked on:</strong> <span style="color: var(--text-secondary);">${escapeHtml(c.tasksWorked)}</span></div>`
+                              : ''
+                          }
+                          <div style="font-size: 0.88rem; margin-bottom: 0.45rem;">
+                            <strong>What I learned:</strong>
+                            <p style="margin: 0.2rem 0 0; white-space: pre-wrap; color: var(--text-primary);">${escapeHtml(c.whatLearned)}</p>
+                          </div>
+                          ${
+                            c.challenges
+                              ? `<div style="font-size: 0.85rem; margin-bottom: 0.45rem;"><strong>Challenges encountered:</strong> <span style="color: var(--text-secondary); white-space: pre-wrap;">${escapeHtml(c.challenges)}</span></div>`
+                              : ''
+                          }
+                          ${
+                            c.nextAction
+                              ? `<div style="font-size: 0.85rem; margin-bottom: 0.85rem; padding: 0.55rem 0.75rem; background: var(--sage-light); border-radius: var(--radius-sm); color: var(--sage-dark);"><strong>Next learning action:</strong> ${escapeHtml(c.nextAction)}</div>`
+                              : ''
+                          }
+
+                          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-secondary btn-sm" data-edit-checkin="${escapeHtml(c.checkinDate)}">Edit Check-in</button>
+                            <button type="button" class="btn btn-danger-soft btn-sm" data-delete-checkin="${escapeHtml(c.checkinDate)}">Delete</button>
+                          </div>
+                        </article>
+                      `;
+                    })
+                    .join('')
+                : `<div class="empty-state">
+                    ${Doodles.sparkle()}<br />
+                    <strong>No daily check-ins recorded yet.</strong><br />
+                    Use the notebook card on the right to log today’s study session, key takeaway, and next step.
+                  </div>`
+            }
+          </div>
+        </div>
+
+        <!-- Right: Daily Check-in Form (Automatic Duplicate Prevention by Date) -->
+        <div class="card card-blush card-taped sticky-panel">
+          <span class="paper-tape" aria-hidden="true"></span>
+          <div class="heading-doodle-row">
+            <span class="journal-hand-note">${existingForDate ? 'updating saved date' : 'daily reflection & focus'}</span>
+            ${Doodles.heart()}
+          </div>
+          <h3 class="card-title" style="margin-top: 0.1rem;">${existingForDate ? `Edit Check-in (${escapeHtml(selectedDate)})` : 'New Daily Check-in'}</h3>
+          <p class="card-subtitle" style="margin-bottom: 0.9rem;">One entry per date prevents accidental duplicates.</p>
+
+          ${
+            existingForDate
+              ? `<div class="callout callout-info" style="margin-bottom: 0.95rem;">
+                  <div>A check-in already exists for <strong>${escapeHtml(selectedDate)}</strong>. Saving below will update that entry cleanly.</div>
+                </div>`
+              : ''
+          }
+
+          <form id="checkin-form">
+            <div class="grid-2" style="gap: 0.75rem;">
+              <div class="field-group" style="margin-bottom: 0.6rem;">
+                <label class="field-label" for="checkin-date">Date</label>
+                <input id="checkin-date" class="input" type="date" required value="${escapeHtml(selectedDate)}" />
+              </div>
+              <div class="field-group" style="margin-bottom: 0.6rem;">
+                <label class="field-label" for="checkin-duration">Duration (minutes)</label>
+                <input
+                  id="checkin-duration"
+                  class="input"
+                  type="number"
+                  min="1"
+                  max="1440"
+                  required
+                  value="${existingForDate ? existingForDate.durationMinutes : 45}"
+                />
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="checkin-week">Related Module (optional)</label>
+              <select id="checkin-week" class="select" style="width: 100%;">
+                ${modules
+                  .map(
+                    (m) =>
+                      `<option value="${m.week}" ${String(formWeek) === String(m.week) ? 'selected' : ''}>Week ${m.week}: ${escapeHtml(m.title)}</option>`
+                  )
+                  .join('')}
+                <option value="" ${formWeek === '' ? 'selected' : ''}>General Study</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="checkin-topic">Learning Topic</label>
+              <input
+                id="checkin-topic"
+                class="input"
+                type="text"
+                list="checkin-topic-suggestions"
+                required
+                placeholder="e.g., Neurons & Synaptic Transmission"
+                value="${escapeHtml(existingForDate ? existingForDate.learningTopic : '')}"
+              />
+              <datalist id="checkin-topic-suggestions">
+                ${topicSuggestions.map((t) => `<option value="${escapeHtml(t)}"></option>`).join('')}
+              </datalist>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="checkin-tasks">Tasks Worked On</label>
+              <textarea
+                id="checkin-tasks"
+                class="textarea"
+                style="min-height: 76px;"
+                placeholder="Which checklist tasks or readings did you work on?"
+              >${escapeHtml(existingForDate ? existingForDate.tasksWorked : '')}</textarea>
+              ${
+                activeModForChips
+                  ? `<div style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.35rem;">
+                      ${activeModForChips.tasks
+                        .slice(0, 3)
+                        .map(
+                          (t) =>
+                            `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 0.72rem; min-height: 28px; padding: 0.2rem 0.6rem;" data-append-checkin-task="${escapeHtml(t.label)}">+ ${escapeHtml(t.label.slice(0, 32))}${t.label.length > 32 ? '…' : ''}</button>`
+                        )
+                        .join('')}
+                    </div>`
+                  : ''
+              }
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="checkin-learned">What I Learned</label>
+              <textarea
+                id="checkin-learned"
+                class="textarea"
+                style="min-height: 92px;"
+                required
+                placeholder="Summarise the key idea or insight you took away today..."
+              >${escapeHtml(existingForDate ? existingForDate.whatLearned : '')}</textarea>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="checkin-challenges">Challenges Encountered</label>
+              <textarea
+                id="checkin-challenges"
+                class="textarea"
+                style="min-height: 74px;"
+                placeholder="Any tricky concepts, distractions, or questions? (optional)"
+              >${escapeHtml(existingForDate ? existingForDate.challenges : '')}</textarea>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="checkin-next-action">Next Learning Action</label>
+              <input
+                id="checkin-next-action"
+                class="input"
+                type="text"
+                required
+                placeholder="e.g., Complete Week 3 neurotransmitter flashcards tomorrow"
+                value="${escapeHtml(existingForDate ? existingForDate.nextAction : '')}"
+              />
+            </div>
+
+            <button type="submit" class="btn btn-primary" style="width: 100%;">
+              ${existingForDate ? `Update Check-in (${escapeHtml(selectedDate)})` : 'Save Daily Check-in'}
+            </button>
+          </form>
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * 3E. WEEKLY ACCOUNTABILITY REVIEWS VIEW
+   */
+  function renderReviews(ctx) {
+    const { state, modules, stats, filters } = ctx;
+    const scorecard = Progress.calculateAccountabilityScorecard(state, modules);
+    const reviewsMap = state.weeklyReviews || {};
+    const formWeek = Progress.clampWeek(filters.reviewWeek || stats.activeWeek);
+    const historyWeekFilter = filters.reviewHistoryWeek || 'all';
+
+    const selectedReview = reviewsMap[String(formWeek)] || null;
+    const selectedMod = modules.find((m) => m.week === formWeek) || modules[0];
+    const selectedSummary =
+      scorecard.weeklySummaries.find((w) => w.week === formWeek) || scorecard.weeklySummaries[0];
+    const selectedWeekStats = stats.weekStats.find((w) => w.week === formWeek);
+    const doneSet = new Set(selectedWeekStats ? selectedWeekStats.completedTaskIds : []);
+    const incompleteTaskLabels = (selectedMod.tasks || [])
+      .filter((t) => !doneSet.has(t.id))
+      .map((t) => t.label);
+
+    const selectedWeekReflections = (state.reflections || []).filter(
+      (r) => Number(r.weekNumber) === formWeek
+    );
+
+    const savedReviews = Object.values(reviewsMap)
+      .filter((rev) => {
+        if (!rev) return false;
+        if (historyWeekFilter !== 'all' && String(rev.weekNumber) !== String(historyWeekFilter)) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.weekNumber - a.weekNumber);
+
+    const totalReviewsCount = Object.keys(reviewsMap).length;
+
+    return `
+      <!-- Header & Overview -->
+      <div class="card card-cream has-doodle-corner" style="margin-bottom: 1.45rem;">
+        ${Doodles.botanicalCorner('is-top-right')}
+        <div class="card-header" style="margin-bottom: 0.9rem; position: relative; z-index: 1;">
+          <div>
+            <div class="heading-doodle-row">
+              <span class="journal-hand-note">end-of-week reflection &amp; reset</span>
+              ${Doodles.flower()}
+            </div>
+            <div class="heading-underline-wrap" style="display: block;">
+              <h2 class="serif-title" style="font-size: 1.65rem; margin: 0.1rem 0 0;">Weekly Accountability Reviews</h2>
+              ${Doodles.handUnderline()}
+            </div>
+            <p class="card-subtitle" style="margin-top: 0.45rem;">Evaluate each week honestly alongside your completion statistics and previous journal reflections.</p>
+          </div>
+          <span class="badge badge-sage">${totalReviewsCount} / 12 Reviews Saved</span>
+        </div>
+
+        <div class="toolbar" style="margin-bottom: 0; position: relative; z-index: 1;">
+          <select id="review-history-week-filter" class="select" aria-label="Filter review history by week">
+            <option value="all" ${historyWeekFilter === 'all' ? 'selected' : ''}>Show All Saved Reviews (${totalReviewsCount})</option>
+            ${modules
+              .map(
+                (m) =>
+                  `<option value="${m.week}" ${String(historyWeekFilter) === String(m.week) ? 'selected' : ''}>Week ${m.week}: ${escapeHtml(m.title)}</option>`
+              )
+              .join('')}
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="journal">Open Reflection Journal</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="accountability">View Accountability Scorecard</button>
+        </div>
+      </div>
+
+      <div class="dashboard-split">
+        <!-- Left Column: Selected Week Stats + Previous Reflections + Review History -->
+        <div style="display: flex; flex-direction: column; gap: 1.4rem;">
+          <!-- Actual Weekly Completion Statistics for Selected Week -->
+          <div class="card card-blush">
+            <div class="card-header">
+              <div>
+                <span class="journal-hand-note">week ${formWeek} snapshot</span>
+                <h3 class="card-title" style="margin-top: 0.1rem;">Week ${formWeek}: ${escapeHtml(selectedMod.title)}</h3>
+                <p class="card-subtitle">Actual saved completion statistics to inform your review.</p>
+              </div>
+              <span class="commitment-status-pill is-${escapeHtml(selectedSummary.commitmentTone)}">${escapeHtml(selectedSummary.commitmentStatus)}</span>
+            </div>
+
+            <div class="commitment-comparison-grid">
+              <div class="commitment-metric-box" style="background: rgba(255,253,249,0.9);">
+                <span class="commitment-metric-label">Tasks Completed</span>
+                <span class="commitment-metric-val">${selectedSummary.completedTasks} / ${selectedSummary.totalTasks}</span>
+                <div class="progress-bar-track is-sm" role="progressbar" aria-valuenow="${selectedSummary.taskPercentage}" aria-valuemin="0" aria-valuemax="100">
+                  <div class="progress-bar-fill ${selectedSummary.taskPercentage >= 100 ? 'is-complete' : ''}" style="width: ${selectedSummary.taskPercentage}%"></div>
+                </div>
+                <span style="font-size: 0.76rem; color: var(--text-muted);">${selectedSummary.taskPercentage}% complete</span>
+              </div>
+
+              <div class="commitment-metric-box" style="background: rgba(255,253,249,0.9);">
+                <span class="commitment-metric-label">Study Hours</span>
+                <span class="commitment-metric-val">${selectedSummary.loggedHours} hrs</span>
+                <span style="font-size: 0.76rem; color: var(--text-muted);">${selectedSummary.targetHours !== null ? `Target: ${selectedSummary.targetHours} hrs` : 'No commitment target set'}</span>
+              </div>
+
+              <div class="commitment-metric-box" style="background: rgba(255,253,249,0.9);">
+                <span class="commitment-metric-label">Daily Check-ins</span>
+                <span class="commitment-metric-val">${selectedSummary.checkinCount}</span>
+                <span style="font-size: 0.76rem; color: var(--text-muted);">${selectedSummary.checkinMinutes} min logged</span>
+              </div>
+            </div>
+
+            ${
+              incompleteTaskLabels.length
+                ? `<div style="margin-top: 0.9rem; font-size: 0.82rem; color: var(--text-secondary); background: rgba(255,253,249,0.8); border: 1px solid var(--blush-border); border-radius: var(--radius-sm); padding: 0.65rem 0.85rem;">
+                    <strong>Currently incomplete in Week ${formWeek}:</strong> ${escapeHtml(incompleteTaskLabels.join(' · '))}
+                  </div>`
+                : `<div style="margin-top: 0.9rem; font-size: 0.82rem; color: var(--status-success); font-weight: 600;">✓ All checklist tasks in Week ${formWeek} are complete!</div>`
+            }
+          </div>
+
+          <!-- Revisit Previous Reflections for Selected Week -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="heading-doodle-row">
+                  <h3 class="card-title">Week ${formWeek} Journal Reflections</h3>
+                  ${Doodles.heart()}
+                </div>
+                <p class="card-subtitle">Revisit your Week ${formWeek} reflection entries while writing your review.</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="journal">All Reflections</button>
+            </div>
+            ${
+              selectedWeekReflections.length
+                ? `<div style="display: grid; gap: 0.65rem;">
+                    ${selectedWeekReflections
+                      .map(
+                        (r) => `
+                        <div class="entry-item">
+                          <div class="entry-header">
+                            <span class="badge badge-blush">${escapeHtml(r.moodTag || 'Reflective')}</span>
+                            <span style="font-size: 0.75rem; color: var(--text-muted);">${escapeHtml(Progress.formatTimestamp(r.updatedAt))}</span>
+                          </div>
+                          ${r.promptQuestion ? `<div style="font-size: 0.82rem; font-weight: 700; color: var(--muted-blue-dark);">${escapeHtml(r.promptQuestion)}</div>` : ''}
+                          <p style="font-size: 0.86rem; white-space: pre-wrap; margin: 0;">${escapeHtml(r.content)}</p>
+                        </div>
+                      `
+                      )
+                      .join('')}
+                  </div>`
+                : `<div class="empty-state" style="padding: 1.4rem 1rem;">No reflection journal entries saved for Week ${formWeek} yet.</div>`
+            }
+          </div>
+
+          <!-- Review History -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Weekly Review History</h3>
+                <p class="card-subtitle">Revisit and edit your previous end-of-week accountability reviews.</p>
+              </div>
+            </div>
+
+            <div style="display: grid; gap: 1rem;">
+              ${
+                savedReviews.length
+                  ? savedReviews
+                      .map((rev) => {
+                        const wkSummary = scorecard.weeklySummaries.find((w) => w.week === rev.weekNumber);
+                        const wkReflections = (state.reflections || []).filter(
+                          (r) => Number(r.weekNumber) === rev.weekNumber
+                        );
+                        return `
+                          <article class="card journal-entry-card">
+                            <div class="entry-header" style="margin-bottom: 0.65rem;">
+                              <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                                <span class="badge badge-blue">Week ${rev.weekNumber}${wkSummary ? `: ${escapeHtml(wkSummary.title)}` : ''}</span>
+                                ${wkSummary ? `<span class="badge badge-sage">${wkSummary.completedTasks}/${wkSummary.totalTasks} tasks (${wkSummary.taskPercentage}%)</span>` : ''}
+                                ${wkSummary ? `<span class="badge badge-neutral">${wkSummary.loggedHours}h logged</span>` : ''}
+                              </div>
+                              <span style="font-size: 0.76rem; color: var(--text-muted);">Updated ${escapeHtml(Progress.formatTimestamp(rev.updatedAt))}</span>
+                            </div>
+
+                            <div style="display: grid; gap: 0.55rem; font-size: 0.86rem; margin-bottom: 0.85rem;">
+                              <div><strong>1. Goals achieved:</strong> <span style="white-space: pre-wrap;">${escapeHtml(rev.achievedGoals)}</span></div>
+                              ${rev.incompleteTasks ? `<div><strong>2. Incomplete tasks:</strong> <span style="white-space: pre-wrap;">${escapeHtml(rev.incompleteTasks)}</span></div>` : ''}
+                              ${rev.challenges ? `<div><strong>3. Challenges:</strong> <span style="white-space: pre-wrap;">${escapeHtml(rev.challenges)}</span></div>` : ''}
+                              <div><strong>4. New knowledge &amp; skills:</strong> <span style="white-space: pre-wrap;">${escapeHtml(rev.skillsDeveloped)}</span></div>
+                              ${rev.improvements ? `<div><strong>5. To improve next week:</strong> <span style="white-space: pre-wrap;">${escapeHtml(rev.improvements)}</span></div>` : ''}
+                              <div style="padding: 0.55rem 0.75rem; background: var(--sage-light); border-radius: var(--radius-sm); color: var(--sage-dark);">
+                                <strong>6. Next week commitment:</strong> <span style="white-space: pre-wrap;">${escapeHtml(rev.nextWeekCommitment)}</span>
+                              </div>
+                            </div>
+
+                            ${
+                              wkReflections.length
+                                ? `<div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.65rem;">
+                                    Linked reflections in Journal: <strong>${wkReflections.length}</strong> entry${wkReflections.length === 1 ? '' : 'ies'}
+                                  </div>`
+                                : ''
+                            }
+
+                            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                              <button type="button" class="btn btn-secondary btn-sm" data-edit-review="${rev.weekNumber}">Edit Review</button>
+                              <button type="button" class="btn btn-secondary btn-sm" data-open-week="${rev.weekNumber}">Open Week ${rev.weekNumber}</button>
+                              <button type="button" class="btn btn-danger-soft btn-sm" data-delete-review="${rev.weekNumber}" style="margin-left: auto;">Delete</button>
+                            </div>
+                          </article>
+                        `;
+                      })
+                      .join('')
+                  : `<div class="empty-state">
+                      ${Doodles.sparkle()}<br />
+                      <strong>No weekly accountability reviews saved yet.</strong><br />
+                      Complete the 6 reflection prompts on the right at the end of your week.
+                    </div>`
+              }
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Structured 6-Question Weekly Review Composer -->
+        <div class="card card-cream card-taped sticky-panel">
+          <span class="paper-tape" aria-hidden="true"></span>
+          <span class="journal-hand-note">${selectedReview ? `editing week ${formWeek} review` : `week ${formWeek} wrap-up`}</span>
+          <h3 class="card-title" style="margin-top: 0.1rem;">${selectedReview ? `Edit Week ${formWeek} Review` : `Write Week ${formWeek} Review`}</h3>
+          <p class="card-subtitle" style="margin-bottom: 1rem;">Saves one structured review per week to Supabase and localStorage.</p>
+
+          <form id="weekly-review-form">
+            <div class="field-group">
+              <label class="field-label" for="review-form-week">Learning Week</label>
+              <select id="review-form-week" class="select" style="width: 100%;">
+                ${modules
+                  .map(
+                    (m) =>
+                      `<option value="${m.week}" ${m.week === formWeek ? 'selected' : ''}>Week ${m.week}: ${escapeHtml(m.title)}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="review-achieved-goals">1. What learning goals did I achieve?</label>
+              <textarea id="review-achieved-goals" class="textarea" style="min-height: 82px;" required placeholder="Summarise the concepts, chapters, or goals you accomplished this week...">${escapeHtml(selectedReview ? selectedReview.achievedGoals : '')}</textarea>
+            </div>
+
+            <div class="field-group">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
+                <label class="field-label" for="review-incomplete-tasks">2. Which tasks remain incomplete?</label>
+                <button type="button" id="review-autofill-incomplete" class="btn btn-secondary btn-sm" style="font-size: 0.72rem; min-height: 28px; padding: 0.2rem 0.6rem;">Auto-fill</button>
+              </div>
+              <textarea id="review-incomplete-tasks" class="textarea" style="min-height: 76px;" placeholder="List unfinished tasks or write 'All tasks completed'...">${escapeHtml(selectedReview ? selectedReview.incompleteTasks : '')}</textarea>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="review-challenges">3. What challenges affected my learning?</label>
+              <textarea id="review-challenges" class="textarea" style="min-height: 76px;" placeholder="Time constraints, difficult concepts, distractions...">${escapeHtml(selectedReview ? selectedReview.challenges : '')}</textarea>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="review-skills-developed">4. What new knowledge or skills did I develop?</label>
+              <textarea id="review-skills-developed" class="textarea" style="min-height: 82px;" required placeholder="Key psychological ideas, research skills, or study habits gained...">${escapeHtml(selectedReview ? selectedReview.skillsDeveloped : '')}</textarea>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="review-improvements">5. What could I improve next week?</label>
+              <textarea id="review-improvements" class="textarea" style="min-height: 76px;" placeholder="Adjustments to study schedule, active recall, note-taking...">${escapeHtml(selectedReview ? selectedReview.improvements : '')}</textarea>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="review-next-commitment">6. What is my main learning commitment for the next week?</label>
+              <textarea id="review-next-commitment" class="textarea" style="min-height: 78px;" required placeholder="Your primary focus and target for Week ${Math.min(12, formWeek + 1)}...">${escapeHtml(selectedReview ? selectedReview.nextWeekCommitment : '')}</textarea>
+            </div>
+
+            <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+              <button type="submit" class="btn btn-primary" style="flex: 1;">
+                ${selectedReview ? `Update Week ${formWeek} Review` : `Save Week ${formWeek} Review`}
+              </button>
+              ${
+                selectedReview
+                  ? `<button type="button" class="btn btn-danger-soft" data-delete-review="${formWeek}">Delete</button>`
+                  : ''
+              }
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+  }
+
+  /**
    * 4. REFLECTION JOURNAL VIEW
    */
   function renderJournal(ctx) {
@@ -686,18 +2234,26 @@
       <div class="dashboard-split">
         <!-- Left: Reflection Entries List -->
         <div>
-          <div class="card" style="margin-bottom: 1.15rem;">
-            <div class="card-header" style="margin-bottom: 0.75rem;">
+          <div class="card card-blush has-doodle-corner" style="margin-bottom: 1.25rem;">
+            ${Doodles.botanicalCorner('is-top-right')}
+            <div class="card-header" style="margin-bottom: 0.85rem; position: relative; z-index: 1;">
               <div>
-                <h2 class="serif-title" style="font-size: 1.45rem; margin: 0;">Personal Reflection Journal</h2>
-                <p class="card-subtitle">Capture insights, ethical questions, and personal growth across your 12-week journey.</p>
+                <div class="heading-doodle-row">
+                  <span class="journal-hand-note">quiet thoughts &amp; takeaways</span>
+                  ${Doodles.heart()}
+                </div>
+                <div class="heading-underline-wrap" style="display: block;">
+                  <h2 class="serif-title" style="font-size: 1.55rem; margin: 0.1rem 0 0;">Personal Reflection Journal</h2>
+                  ${Doodles.handUnderline()}
+                </div>
+                <p class="card-subtitle" style="margin-top: 0.45rem;">Capture insights, ethical questions, and personal growth across your 12-week journey.</p>
               </div>
               <span class="badge badge-sage">${state.reflections.length} Entries</span>
             </div>
 
             <div class="toolbar" style="margin-bottom: 0;">
               <div class="search-box">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
                 <input id="journal-search-input" class="input" type="search" placeholder="Search reflections..." value="${escapeHtml(filters.journalQuery || '')}" />
               </div>
               <select id="journal-week-filter" class="select">
@@ -713,7 +2269,7 @@
             </div>
           </div>
 
-          <div style="display: grid; gap: 0.85rem;">
+          <div style="display: grid; gap: 1rem;">
             ${
               filtered.length
                 ? filtered
@@ -722,20 +2278,20 @@
                         ? `Week ${r.weekNumber}: ${(modules.find((m) => m.week === r.weekNumber) || {}).title || ''}`
                         : 'General Reflection';
                       return `
-                        <article class="card">
-                          <div class="entry-header" style="margin-bottom: 0.5rem;">
+                        <article class="card journal-entry-card">
+                          <div class="entry-header" style="margin-bottom: 0.55rem;">
                             <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
                               <span class="badge badge-blue">${escapeHtml(modTitle)}</span>
-                              <span class="badge badge-terracotta">${escapeHtml(r.moodTag)}</span>
+                              <span class="badge badge-blush">${escapeHtml(r.moodTag)}</span>
                             </div>
                             <span style="font-size: 0.76rem; color: var(--text-muted);">${escapeHtml(Progress.formatTimestamp(r.updatedAt))}</span>
                           </div>
                           ${
                             r.promptQuestion
-                              ? `<div style="font-size: 0.84rem; font-weight: 700; color: var(--muted-blue-dark); margin-bottom: 0.45rem;">Prompt: ${escapeHtml(r.promptQuestion)}</div>`
+                              ? `<div style="font-size: 0.85rem; font-weight: 700; color: var(--muted-blue-dark); margin-bottom: 0.45rem;">Prompt: ${escapeHtml(r.promptQuestion)}</div>`
                               : ''
                           }
-                          <p style="white-space: pre-wrap; color: var(--text-primary); margin-bottom: 0.85rem;">${escapeHtml(r.content)}</p>
+                          <p style="white-space: pre-wrap; color: var(--text-primary); margin-bottom: 0.9rem;">${escapeHtml(r.content)}</p>
                           <div style="display: flex; gap: 0.5rem;">
                             <button type="button" class="btn btn-secondary btn-sm" data-edit-reflection="${escapeHtml(r.id)}">Edit</button>
                             <button type="button" class="btn btn-danger-soft btn-sm" data-delete-reflection="${escapeHtml(r.id)}">Delete</button>
@@ -744,14 +2300,16 @@
                       `;
                     })
                     .join('')
-                : `<div class="empty-state">No reflection entries yet. Use the journal form to record your first insight!</div>`
+                : `<div class="empty-state">No reflection entries yet. Use the notebook composer to record your first insight.</div>`
             }
           </div>
         </div>
 
         <!-- Right: Add / Edit Reflection Form -->
-        <div class="card" style="position: sticky; top: 88px;">
-          <h3 class="card-title">${editingEntry ? 'Edit Reflection Entry' : 'New Reflection Entry'}</h3>
+        <div class="card card-cream card-taped sticky-panel">
+          <span class="paper-tape" aria-hidden="true"></span>
+          <span class="journal-hand-note">${editingEntry ? 'revising a note' : 'today’s page'}</span>
+          <h3 class="card-title" style="margin-top: 0.1rem;">${editingEntry ? 'Edit Reflection Entry' : 'New Reflection Entry'}</h3>
           <p class="card-subtitle" style="margin-bottom: 1rem;">Guided reflection deepens memory and professional self-awareness.</p>
 
           <form id="journal-form">
@@ -841,10 +2399,15 @@
     });
 
     return `
-      <div class="card" style="margin-bottom: 1.25rem;">
-        <div class="card-header" style="margin-bottom: 0.75rem;">
+      <div class="card card-cream has-doodle-corner" style="margin-bottom: 1.45rem;">
+        ${Doodles.botanicalCorner('is-top-right')}
+        <div class="card-header" style="margin-bottom: 0.85rem; position: relative; z-index: 1;">
           <div>
-            <h2 class="serif-title" style="font-size: 1.5rem; margin: 0;">Psychology Reading Library</h2>
+            <span class="journal-hand-note">curated shelf</span>
+            <div class="heading-doodle-row" style="margin-top: 0.1rem;">
+              <h2 class="serif-title" style="font-size: 1.65rem; margin: 0;">Psychology Reading Library</h2>
+              ${Doodles.flower()}
+            </div>
             <p class="card-subtitle">Core beginner-to-professional book references. Free open-access resources like <strong>OpenStax Psychology 2e</strong> are prioritised first.</p>
           </div>
           <span class="badge badge-sage">${books.filter((b) => b.isFree).length} Free Open Resources</span>
@@ -852,7 +2415,7 @@
 
         <div class="toolbar" style="margin-bottom: 0;">
           <div class="search-box">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             <input id="library-search-input" class="input" type="search" placeholder="Search by title, author, or topic..." value="${escapeHtml(filters.libraryQuery || '')}" />
           </div>
           <select id="library-week-filter" class="select">
@@ -875,25 +2438,25 @@
                 .map((b) => {
                   const readingStatus = state.readingStatuses[b.id] || 'want_to_read';
                   return `
-                    <article class="card book-card ${b.isFree ? 'is-featured' : ''}">
-                      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.65rem; margin-bottom: 0.6rem; flex-wrap: wrap;">
-                        <span class="badge ${b.isFree ? 'badge-sage' : 'badge-neutral'}">
+                    <article class="card card-interactive book-card ${b.isFree ? 'is-featured' : ''}">
+                      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.65rem; margin-bottom: 0.65rem; flex-wrap: wrap;">
+                        <span class="badge ${b.isFree ? 'badge-sage' : 'badge-blush'}">
                           ${b.isFree ? '★ Free Open Resource' : escapeHtml(b.category)}
                         </span>
                         <span class="badge badge-blue">Relevant: Weeks ${escapeHtml(b.weeks.join(', '))}</span>
                       </div>
 
-                      <h3 class="card-title" style="font-size: 1.12rem;">${b.number}. ${escapeHtml(b.title)}</h3>
+                      <h3 class="card-title" style="font-size: 1.16rem;">${b.number}. ${escapeHtml(b.title)}</h3>
                       <p style="font-size: 0.85rem; font-weight: 600; color: var(--muted-blue-dark); margin: 0.25rem 0 0.6rem;">
                         by ${escapeHtml(b.author)}
                       </p>
-                      <p style="font-size: 0.88rem; margin-bottom: 0.75rem;">${escapeHtml(b.description)}</p>
-                      <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.9rem;">
+                      <p style="font-size: 0.88rem; margin-bottom: 0.8rem;">${escapeHtml(b.description)}</p>
+                      <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.95rem;">
                         Publisher / Source: <strong>${escapeHtml(b.publisher)}</strong> (${escapeHtml(b.accessLabel)})
                       </p>
 
                       <div class="book-footer">
-                        <select class="select" data-book-status="${escapeHtml(b.id)}" style="min-width: 145px; padding: 0.4rem 0.65rem; font-size: 0.82rem;" aria-label="Reading status for ${escapeHtml(b.title)}">
+                        <select class="select" data-book-status="${escapeHtml(b.id)}" style="min-width: 150px; padding: 0.42rem 0.75rem; font-size: 0.82rem;" aria-label="Reading status for ${escapeHtml(b.title)}">
                           <option value="want_to_read" ${readingStatus === 'want_to_read' ? 'selected' : ''}>Want to Read</option>
                           <option value="reading" ${readingStatus === 'reading' ? 'selected' : ''}>Currently Reading</option>
                           <option value="completed" ${readingStatus === 'completed' ? 'selected' : ''}>Completed</option>
@@ -931,17 +2494,18 @@
     return `
       <div class="dashboard-split">
         <div>
-          <div class="card" style="margin-bottom: 1.15rem;">
-            <div class="card-header" style="margin-bottom: 0.75rem;">
+          <div class="card card-cream" style="margin-bottom: 1.25rem;">
+            <div class="card-header" style="margin-bottom: 0.85rem;">
               <div>
-                <h2 class="serif-title" style="font-size: 1.45rem; margin: 0;">Evidence &amp; Assignments Vault</h2>
+                <span class="journal-hand-note">learning portfolio</span>
+                <h2 class="serif-title" style="font-size: 1.55rem; margin: 0.1rem 0 0;">Evidence &amp; Assignments Vault</h2>
                 <p class="card-subtitle">Store links to your study summaries, worksheets, and Week 12 capstone presentation.</p>
               </div>
               <span class="badge badge-blue">${state.evidence.length} Items</span>
             </div>
             <div class="toolbar" style="margin-bottom: 0;">
               <div class="search-box">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
                 <input id="evidence-search-input" class="input" type="search" placeholder="Search evidence title or notes..." value="${escapeHtml(filters.evidenceQuery || '')}" />
               </div>
               <select id="evidence-week-filter" class="select">
@@ -956,15 +2520,15 @@
             </div>
           </div>
 
-          <div style="display: grid; gap: 0.85rem;">
+          <div style="display: grid; gap: 1rem;">
             ${
               filtered.length
                 ? filtered
                     .map((item) => {
                       const mod = modules.find((m) => m.week === item.weekNumber);
                       return `
-                        <article class="card">
-                          <div class="entry-header" style="margin-bottom: 0.45rem;">
+                        <article class="card card-interactive">
+                          <div class="entry-header" style="margin-bottom: 0.5rem;">
                             <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
                               <span class="badge badge-blue">Week ${item.weekNumber}${mod ? `: ${escapeHtml(mod.title)}` : ''}</span>
                               <span class="badge badge-sage">${escapeHtml(item.category)}</span>
@@ -974,8 +2538,8 @@
                           <h3 class="card-title" style="margin-bottom: 0.25rem;">
                             <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)} ↗</a>
                           </h3>
-                          <p style="font-size: 0.78rem; color: var(--text-muted); word-break: break-all; margin-bottom: 0.45rem;">${escapeHtml(item.url)}</p>
-                          ${item.notes ? `<p style="font-size: 0.88rem; margin-bottom: 0.75rem;">${escapeHtml(item.notes)}</p>` : ''}
+                          <p style="font-size: 0.78rem; color: var(--text-muted); word-break: break-all; margin-bottom: 0.5rem;">${escapeHtml(item.url)}</p>
+                          ${item.notes ? `<p style="font-size: 0.88rem; margin-bottom: 0.85rem;">${escapeHtml(item.notes)}</p>` : ''}
                           <div style="display: flex; gap: 0.5rem;">
                             <button type="button" class="btn btn-secondary btn-sm" data-edit-evidence="${escapeHtml(item.id)}">Edit</button>
                             <button type="button" class="btn btn-danger-soft btn-sm" data-delete-evidence="${escapeHtml(item.id)}">Delete</button>
@@ -984,13 +2548,14 @@
                       `;
                     })
                     .join('')
-                : `<div class="empty-state">No evidence links saved yet. Add links to your Google Docs, Notion pages, PDFs, or slides!</div>`
+                : `<div class="empty-state">No evidence links saved yet. Add links to your Google Docs, Notion pages, PDFs, or slides.</div>`
             }
           </div>
         </div>
 
-        <div class="card" style="position: sticky; top: 88px;">
-          <h3 class="card-title">${editingItem ? 'Edit Evidence Link' : 'Add Learning Evidence'}</h3>
+        <div class="card card-blush sticky-panel">
+          <span class="journal-hand-note">${editingItem ? 'updating artifact' : 'save your work'}</span>
+          <h3 class="card-title" style="margin-top: 0.1rem;">${editingItem ? 'Edit Evidence Link' : 'Add Learning Evidence'}</h3>
           <p class="card-subtitle" style="margin-bottom: 1rem;">Only valid http:// or https:// links are accepted.</p>
 
           <form id="evidence-form">
@@ -1049,9 +2614,10 @@
     return `
       <div class="grid-2">
         <!-- Learner Profile -->
-        <div class="card">
-          <h2 class="serif-title" style="font-size: 1.35rem;">Learner Profile</h2>
-          <p class="card-subtitle" style="margin-bottom: 1rem;">Personalise your learning dashboard and active week.</p>
+        <div class="card card-cream">
+          <span class="journal-hand-note">your study profile</span>
+          <h2 class="serif-title" style="font-size: 1.45rem; margin-top: 0.1rem;">Learner Profile</h2>
+          <p class="card-subtitle" style="margin-bottom: 1.05rem;">Personalise your learning dashboard and active week.</p>
           <form id="profile-form">
             <div class="field-group">
               <label class="field-label" for="prof-name">Your Display Name</label>
@@ -1059,7 +2625,7 @@
             </div>
             <div class="field-group">
               <label class="field-label" for="prof-goal">Long-Term Psychology Goal</label>
-              <textarea id="prof-goal" class="textarea" style="min-height: 88px;" required>${escapeHtml(state.profile.learningGoal)}</textarea>
+              <textarea id="prof-goal" class="textarea" style="min-height: 92px;" required>${escapeHtml(state.profile.learningGoal)}</textarea>
             </div>
             <div class="field-group">
               <label class="field-label" for="prof-week">Current Active Week</label>
@@ -1078,7 +2644,8 @@
 
         <!-- Account & Cloud Sync -->
         <div class="card">
-          <h2 class="serif-title" style="font-size: 1.35rem;">Supabase Cloud Sync &amp; Account</h2>
+          <span class="journal-hand-note">cross-device journal</span>
+          <h2 class="serif-title" style="font-size: 1.45rem; margin-top: 0.1rem;">Supabase Cloud Sync &amp; Account</h2>
           <p class="card-subtitle" style="margin-bottom: 1rem;">
             ${user ? `Signed in as <strong>${escapeHtml(user.email)}</strong>.` : 'Currently using Local Fallback Mode in this browser.'}
           </p>
@@ -1122,9 +2689,10 @@
         </div>
 
         <!-- Data Export & Import -->
-        <div class="card" style="grid-column: 1 / -1;">
-          <h2 class="serif-title" style="font-size: 1.35rem;">Data Export &amp; Import</h2>
-          <p class="card-subtitle" style="margin-bottom: 1rem;">
+        <div class="card card-blush" style="grid-column: 1 / -1;">
+          <span class="journal-hand-note">portable archive</span>
+          <h2 class="serif-title" style="font-size: 1.45rem; margin-top: 0.1rem;">Data Export &amp; Import</h2>
+          <p class="card-subtitle" style="margin-bottom: 1.05rem;">
             Download a portable JSON backup of your 12-week progress, reflection journal, reading statuses, and evidence links—or restore from a previous backup file.
           </p>
           <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
@@ -1149,6 +2717,10 @@
     renderDashboard,
     renderCurriculum,
     renderModuleDetail,
+    renderCommitments,
+    renderAccountability,
+    renderCheckins,
+    renderReviews,
     renderJournal,
     renderLibrary,
     renderEvidence,
