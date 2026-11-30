@@ -36,6 +36,12 @@ Supabase gives you a free PostgreSQL database, user sign-up/sign-in, and **Row L
    - Automatic `updated_at` triggers and `handle_new_user()` profile trigger
    - Strict Row Level Security policies (`auth.uid() = id` / `auth.uid() = user_id`)
 
+### Step 2B: Apply Additive Feature Migrations (Existing Projects)
+If your Supabase project already has the base tables from `supabase/schema.sql`, run these three safe, additive migration scripts in order inside **SQL Editor → New query** (they use `CREATE TABLE IF NOT EXISTS` and `DROP POLICY IF EXISTS` and preserve all existing user data):
+1. `supabase/migrations/002_weekly_commitments.sql` — creates `public.weekly_commitments` with `UNIQUE (user_id, week_number)` and RLS (`auth.uid() = user_id`).
+2. `supabase/migrations/003_daily_checkins.sql` — creates `public.daily_checkins` with `UNIQUE (user_id, checkin_date)` and RLS (`auth.uid() = user_id`).
+3. `supabase/migrations/004_weekly_reviews.sql` — creates `public.weekly_reviews` with `UNIQUE (user_id, week_number)` and RLS (`auth.uid() = user_id`).
+
 ### Step 3: Configure Authentication URLs
 1. In Supabase Dashboard, go to **Authentication** → **URL Configuration**.
 2. Set **Site URL** to your GitHub Pages URL (e.g., `https://YOUR-USERNAME.github.io/psychology-skilltrack/`) or `http://localhost:8080` while testing locally.
@@ -89,7 +95,7 @@ git push -u origin main
 ## Part 4: Testing Checklist
 
 ### A. Automated Logic & Integrity Tests
-Open `tests/test-runner.html` in your browser and confirm **all 9 automated checks pass**:
+Open `tests/test-runner.html` in your browser and confirm **all 24 automated checks pass**:
 - [ ] All 12 modules exist with 4–6 hours estimate and all 10 required sections
 - [ ] All 8 required books + OpenStax Psychology 2e exist in the Reading Library
 - [ ] Overall progress starts at 0% (60 total tasks across 12 weeks)
@@ -97,16 +103,17 @@ Open `tests/test-runner.html` in your browser and confirm **all 9 automated chec
 - [ ] Completing all tasks in a week marks the week as Completed (100%)
 - [ ] URL validator accepts `https://` and blocks `javascript:` URLs
 - [ ] JSON import validator rejects malformed backups and normalises valid backups
+- [ ] Dashboard insights, Weekly Commitments, Daily Check-ins deduplication, Accountability Scorecard missing-data guards, and Weekly Accountability Reviews pass
+- [ ] Per-user `localStorage` isolation (User A vs. User B), `sb_secret_` frontend key blocking, and all 11 UI view renderers produce valid HTML without errors
 
 ### B. Manual End-to-End Verification
-- [ ] **Navigation & Responsiveness:** Test Dashboard, 12-Week Plan, Weekly Module, Reflection Journal, Reading Library, Evidence Vault, and Account & Backup on desktop and mobile widths (`375px`, `768px`, `1280px`).
-- [ ] **Dashboard Widgets:** Confirm welcome message, 12-week journey map, total tasks completed, overall %, current week, upcoming activities, weekly progress indicators, quick resources, and last updated timestamp all update live when checking off a task.
+- [ ] **Navigation & Responsiveness:** Test Dashboard, 12-Week Plan, Weekly Module, Weekly Commitments, Accountability Scorecard, Daily Check-in, Weekly Reviews, Reflection Journal, Reading Library, Evidence Vault, and Account & Backup on desktop and mobile widths (`375px`, `768px`, `1280px`).
+- [ ] **Dashboard Widgets:** Confirm welcome message, 12-week journey map, completed/pending/overdue tasks, upcoming deadlines, weekly learning goals, recent activity, motivational message, commitment snapshot, scorecard snapshot, and last updated timestamp update live when checking off a task.
 - [ ] **Checklist & Progress Persistence:** Tick 2 tasks in Week 1, refresh the page (`F5`), and verify tasks + percentages remain saved.
-- [ ] **Reflection Journal:** Add a reflection from Week 1 module, edit it in Reflection Journal, filter by Week 1, and search by keyword.
-- [ ] **Evidence Vault:** Add a valid `https://` link, verify invalid URLs are rejected cleanly, and delete a test entry.
+- [ ] **Weekly Commitments, Daily Check-ins, Scorecard & Weekly Reviews:** Save a Week 1 commitment, log today's check-in (and confirm re-selecting today updates instead of duplicating), inspect the Accountability Scorecard trend chart, and save an end-of-week review alongside revisited reflections.
+- [ ] **Reflection Journal & Evidence Vault:** Add/edit/delete a reflection and a valid `https://` evidence link, and confirm search/filters work cleanly.
 - [ ] **Reading Library:** Search for "Rogers" or filter by "Free / Open Access Only", change reading status, and verify OpenStax Psychology 2e links open in a new tab.
-- [ ] **Export & Import:** Click **Download Progress Backup (.json)**, reset progress, then import the `.json` file and verify all tasks, reflections, and evidence return.
-- [ ] **Cloud Sync & Cross-Device Persistence (with Supabase):**
-  1. Sign up with an email & password.
-  2. Tick tasks, add a reflection, and add an evidence link.
-  3. Sign out, sign back in (or open an Incognito window / another device), and confirm all data reloads from Supabase.
+- [ ] **Export & Import:** Click **Download Progress Backup (.json)**, reset progress, then import the `.json` file and verify all datasets return.
+- [ ] **Cloud Sync & Row Level Security (with Supabase):**
+  1. Sign up as **User A**, save tasks, commitments, check-ins, reviews, reflections, and evidence, then sign out and sign back in to confirm cloud reload.
+  2. Sign in as **User B** (in an Incognito window) and confirm User B sees zero of User A's private records.

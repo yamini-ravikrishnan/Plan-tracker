@@ -25,32 +25,35 @@ Plan tracker/
 │   │   ├── auth.js             # Supabase authentication wrapper & frontend safety check against service_role keys
 │   │   └── storage.js          # Cloud-first Supabase persistence + scoped per-user localStorage fallback
 │   └── ui/
-│       ├── renderers.js        # Safe HTML renderers (escaped text) for all 7 views
+│       ├── doodles.js          # Decorative hand-doodled inline SVG scrapbook motifs
+│       ├── renderers.js        # Safe HTML renderers (escaped text) for all 10 views
 │       └── app.js              # App controller, router, search/filter state & event handlers
 ├── supabase/
-│   └── schema.sql              # Complete Supabase Postgres tables, triggers & Row Level Security (RLS)
+│   ├── schema.sql              # Base Supabase Postgres tables, triggers & Row Level Security (RLS)
+│   └── migrations/             # Additive SQL migrations (002 commitments, 003 check-ins, 004 reviews)
 ├── tests/
-│   └── test-runner.html        # Browser-based automated unit & data-integrity test suite
+│   └── test-runner.html        # Browser-based automated unit & data-integrity test suite (24 checks)
 ├── docs/
-│   └── SETUP_AND_DEPLOY.md     # Step-by-step Supabase, GitHub Pages & Testing guide
+│   └── SETUP_AND_DEPLOY.md     # Step-by-step Supabase, migrations, GitHub Pages & Testing guide
 └── README.md                   # This overview and quick-start guide
 ```
 
 ### What Each File Does (Beginner Overview)
 
-- **`index.html`**: Defines the page structure—the sidebar, top bar with last-updated timestamp, 7 view containers, mobile bottom navigation, and the Sign In / Create Account modal.
-- **`css/tokens.css`**: Holds all design variables in one place (warm cream `#F7F7F0`, sage green `#6F9584`, muted blue `#527F78`, soft terracotta `#D99A68`, white cards, spacing, shadows).
+- **`index.html`**: Defines the page structure—the sidebar, top bar with last-updated timestamp, 10 view containers, mobile bottom navigation, and the Sign In / Create Account modal.
+- **`css/tokens.css`**: Holds all design variables in one place (warm ivory `#F7F7F0`, sage green `#6F9584`, deep sage `#527F78`, muted terracotta `#D99A68`, soft blush accents, warm white & cream cards, typography, spacing, shadows).
 - **`css/layout.css`**: Controls how the sidebar and main content arrange on desktop, tablet, and mobile screens.
-- **`css/components.css`**: Styles reusable visual parts: progress ring, linear bars, interactive checklists, badges, buttons, forms, and toast notifications.
-- **`js/config.js`**: Stores the public Supabase URL and public `anon` key (never a secret/service key).
+- **`css/components.css`**: Styles reusable visual parts: progress ring, linear bars, charts, interactive checklists, badges, buttons, forms, and toast notifications.
+- **`js/config.js`**: Stores the public Supabase URL and public client key (never a secret/service key).
 - **`js/data/curriculum.js`**: Holds all 12 beginner psychology modules (4–6 hrs/week), each with learning objectives, detailed topics, study sessions, recommended reading, practical exercises, interactive tasks, deliverables, and reflection questions.
 - **`js/data/library.js`**: Holds the 8 requested psychology books plus free open-access resources, prioritising *OpenStax Psychology 2e*.
-- **`js/core/progress.js`**: Calculates overall progress %, completed task counts, weekly completion statuses, upcoming tasks, and validates imported JSON backups.
-- **`js/core/auth.js`**: Connects to Supabase Auth (`signUp`, `signIn`, `signOut`, `sendPasswordReset`) and refuses accidental `service_role` keys.
-- **`js/core/storage.js`**: Reads and writes user progress to Supabase (`profiles`, `weekly_progress`, `reflections`, `evidence_items`), using `localStorage` only as an offline cache or when in Local Mode.
-- **`js/ui/renderers.js`**: Generates the HTML for Dashboard, 12-Week Plan, Weekly Module, Reflection Journal, Reading Library, Evidence Vault, and Account & Backup.
+- **`js/core/progress.js`**: Calculates overall progress %, weekly commitments, daily check-ins, Accountability Scorecard metrics, dashboard insights, and validates imported JSON backups.
+- **`js/core/auth.js`**: Connects to Supabase Auth (`signUp`, `signIn`, `signOut`, `sendPasswordReset`) and blocks accidental `service_role` or `sb_secret_` keys.
+- **`js/core/storage.js`**: Reads and writes user progress to Supabase (`profiles`, `weekly_progress`, `weekly_commitments`, `daily_checkins`, `weekly_reviews`, `reflections`, `evidence_items`), using per-user `localStorage` as an offline fallback.
+- **`js/ui/doodles.js`**: Provides strictly decorative, accessible inline SVG journal motifs (flowers, sparkles, hearts, botanical sprigs, wavy dividers, and dotted connectors).
+- **`js/ui/renderers.js`**: Generates the HTML for Dashboard, 12-Week Plan, Weekly Module, Weekly Commitments, Accountability Scorecard, Daily Check-in, Weekly Reviews, Reflection Journal, Reading Library, Evidence Vault, and Account & Backup.
 - **`js/ui/app.js`**: Coordinates navigation, checkbox updates, search/filtering, JSON export/import, and cloud sync.
-- **`supabase/schema.sql`**: SQL script you paste into Supabase once to create secure user-isolated database tables.
+- **`supabase/schema.sql` & `supabase/migrations/`**: SQL scripts creating secure, RLS-protected user-isolated tables (`002_weekly_commitments.sql`, `003_daily_checkins.sql`, `004_weekly_reviews.sql`).
 
 ---
 
