@@ -26,13 +26,13 @@ Plan tracker/
 │   │   └── storage.js          # Cloud-first Supabase persistence + scoped per-user localStorage fallback
 │   └── ui/
 │       ├── doodles.js          # Decorative hand-doodled inline SVG scrapbook motifs
-│       ├── renderers.js        # Safe HTML renderers (escaped text) for all 10 views
-│       └── app.js              # App controller, router, search/filter state & event handlers
+│       ├── renderers.js        # Safe HTML renderers (escaped text) for Student & Professor views
+│       └── app.js              # App controller, role-gated router, search/filter state & event handlers
 ├── supabase/
 │   ├── schema.sql              # Base Supabase Postgres tables, triggers & Row Level Security (RLS)
-│   └── migrations/             # Additive SQL migrations (002 commitments, 003 check-ins, 004 reviews)
+│   └── migrations/             # Additive SQL migrations (002 commitments, 003 check-ins, 004 reviews, 005 roles & submissions)
 ├── tests/
-│   └── test-runner.html        # Browser-based automated unit & data-integrity test suite (24 checks)
+│   └── test-runner.html        # Browser-based automated unit & data-integrity test suite (28 checks)
 ├── docs/
 │   └── SETUP_AND_DEPLOY.md     # Step-by-step Supabase, migrations, GitHub Pages & Testing guide
 └── README.md                   # This overview and quick-start guide
@@ -49,11 +49,11 @@ Plan tracker/
 - **`js/data/library.js`**: Holds the 8 requested psychology books plus free open-access resources, prioritising *OpenStax Psychology 2e*.
 - **`js/core/progress.js`**: Calculates overall progress %, weekly commitments, daily check-ins, Accountability Scorecard metrics, dashboard insights, and validates imported JSON backups.
 - **`js/core/auth.js`**: Connects to Supabase Auth (`signUp`, `signIn`, `signOut`, `sendPasswordReset`) and blocks accidental `service_role` or `sb_secret_` keys.
-- **`js/core/storage.js`**: Reads and writes user progress to Supabase (`profiles`, `weekly_progress`, `weekly_commitments`, `daily_checkins`, `weekly_reviews`, `reflections`, `evidence_items`), using per-user `localStorage` as an offline fallback.
+- **`js/core/storage.js`**: Reads and writes student data (`profiles`, `weekly_progress`, `weekly_commitments`, `daily_checkins`, `weekly_reviews`, `practical_submissions`, `reflections`, `evidence_items`) and professor reviews (`submission_reviews`) with per-user `localStorage` fallback.
 - **`js/ui/doodles.js`**: Provides strictly decorative, accessible inline SVG journal motifs (flowers, sparkles, hearts, botanical sprigs, wavy dividers, and dotted connectors).
-- **`js/ui/renderers.js`**: Generates the HTML for Dashboard, 12-Week Plan, Weekly Module, Weekly Commitments, Accountability Scorecard, Daily Check-in, Weekly Reviews, Reflection Journal, Reading Library, Evidence Vault, and Account & Backup.
-- **`js/ui/app.js`**: Coordinates navigation, checkbox updates, search/filtering, JSON export/import, and cloud sync.
-- **`supabase/schema.sql` & `supabase/migrations/`**: SQL scripts creating secure, RLS-protected user-isolated tables (`002_weekly_commitments.sql`, `003_daily_checkins.sql`, `004_weekly_reviews.sql`).
+- **`js/ui/renderers.js`**: Generates the HTML for all Student views (Dashboard, 12-Week Plan, Weekly Module, Weekly Commitments, Accountability Scorecard, Practical Work & Feedback, Daily Check-in, Weekly Reviews, Reflection Journal, Reading Library, Evidence Vault, Account & Backup) and the dedicated Professor Reviewer Dashboard views.
+- **`js/ui/app.js`**: Coordinates role-gated navigation, checkbox updates, practical work submissions & review feedback, search/filtering, JSON export/import, and cloud sync.
+- **`supabase/schema.sql` & `supabase/migrations/`**: SQL scripts creating secure, RLS-protected tables (`002_weekly_commitments.sql`, `003_daily_checkins.sql`, `004_weekly_reviews.sql`, `005_professor_review_system.sql`).
 
 ---
 

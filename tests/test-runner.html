@@ -368,10 +368,114 @@
       }
       assert('Auth guard blocks sb_secret_ keys from being saved in frontend', blockedSecret);
 
-      // 12. Full UI Renderer Smoke Test across all 10 views
+      // 12. Two-Role Permissions, Practical Submissions & Professor Review Workflow
+      const profNormGuard = P.normalizeState({ profile: { role: 'superuser' } }, MODULES);
+      assert(
+        'Invalid or self-assigned role normalizes strictly to student',
+        profNormGuard.profile.role === P.ROLES.STUDENT
+      );
+
+      const subStudentState = P.normalizeState(
+        {
+          ...activeScorecardState,
+          profile: {
+            ...activeScorecardState.profile,
+            role: 'student',
+            displayName: 'Alex Student'
+          },
+          practicalSubmissions: [
+            {
+              id: 'sub_1',
+              dbId: '00000000-0000-0000-0000-000000000001',
+              weekNumber: 2,
+              taskId: 'w2-t1',
+              title: 'Research Article Breakdown',
+              submissionType: 'Research Summary',
+              submissionUrl: 'https://example.org/work',
+              summaryNotes: 'Analyzed hypothesis, sample size, and ethical limits.',
+              updatedAt: '2026-11-30T10:00:00.000Z'
+            },
+            {
+              id: 'sub_2',
+              dbId: '00000000-0000-0000-0000-000000000002',
+              weekNumber: 1,
+              taskId: 'w1-t1',
+              title: 'Branches Comparison Sheet',
+              submissionType: 'Practical Activity',
+              submissionUrl: '',
+              summaryNotes: 'Compared cognitive, clinical, and developmental branches.',
+              updatedAt: '2026-11-29T10:00:00.000Z'
+            }
+          ],
+          submissionReviews: {
+            sub_1: {
+              submissionDbId: '00000000-0000-0000-0000-000000000001',
+              status: 'Needs Improvement',
+              professorFeedback: 'Add operational definitions for both variables.',
+              feedbackHistory: [
+                {
+                  status: 'Needs Improvement',
+                  feedback: 'Add operational definitions for both variables.',
+                  reviewedAt: '2026-11-30T12:00:00.000Z'
+                }
+              ],
+              reviewedAt: '2026-11-30T12:00:00.000Z'
+            },
+            sub_2: {
+              submissionDbId: '00000000-0000-0000-0000-000000000002',
+              status: 'Reviewed',
+              professorFeedback: 'Clear structured breakdown.',
+              feedbackHistory: [
+                {
+                  status: 'Reviewed',
+                  feedback: 'Clear structured breakdown.',
+                  reviewedAt: '2026-11-29T14:00:00.000Z'
+                }
+              ],
+              reviewedAt: '2026-11-29T14:00:00.000Z'
+            }
+          }
+        },
+        MODULES
+      );
+
+      const subSummary = P.calculatePracticalSubmissionsSummary(subStudentState, MODULES);
+      assert(
+        'Practical submissions summary computes statuses and feedback history accurately',
+        subSummary.totalSubmissions === 2 &&
+          subSummary.reviewedCount === 1 &&
+          subSummary.needsImprovementCount === 1 &&
+          subSummary.pendingReviewCount === 0 &&
+          subSummary.feedbackHistory.length === 2
+      );
+
+      const profOverview = P.calculateProfessorOverview(subStudentState, MODULES);
+      assert(
+        'Professor overview aggregates student scorecard, commitments, submissions, and reflections',
+        profOverview.studentProfile.displayName === 'Alex Student' &&
+          profOverview.overallStats.completedTasks === activeScorecardState.weeklyProgress['1'].completedTasks.length +
+            activeScorecardState.weeklyProgress['2'].completedTasks.length &&
+          profOverview.submissionsSummary.totalSubmissions === 2 &&
+          profOverview.scorecard.totalCheckins === 2
+      );
+
+      let profWriteBlocked = false;
+      try {
+        const profOnlyState = P.normalizeState({ profile: { role: 'professor' } }, MODULES);
+        await Storage.upsertPracticalSubmission(null, { id: 'x', weekNumber: 1, title: 'T', summaryNotes: 'N' }, profOnlyState);
+      } catch (_err) {
+        profWriteBlocked = true;
+      }
+      assert('Storage layer blocks Professor role from editing Student records', profWriteBlocked);
+
+      // 13. Full UI Renderer Smoke Test across all Student & Professor views
       const renderCtx = {
-        state: activeScorecardState,
-        stats: P.calculateOverallStats(activeScorecardState, MODULES),
+        state: subStudentState,
+        studentState: subStudentState,
+        role: P.ROLES.STUDENT,
+        supervision: { studentId: 'stu-1', professorId: 'prof-1' },
+        migrationPending: false,
+        stats: P.calculateOverallStats(subStudentState, MODULES),
         modules: MODULES,
         books: BOOKS,
         selectedWeek: 2,
@@ -380,6 +484,11 @@
           curriculumStatus: 'all',
           commitmentWeek: 2,
           commitmentStatus: 'all',
+          submissionQuery: '',
+          submissionWeek: 'all',
+          submissionStatus: 'all',
+          submissionFormWeek: 2,
+          editingSubmissionId: null,
           checkinDate: '2026-11-30',
           checkinQuery: '',
           checkinWeek: 'all',
@@ -395,18 +504,24 @@
           libraryAccess: 'all',
           evidenceQuery: '',
           evidenceWeek: 'all',
-          editingEvidenceId: null
+          editingEvidenceId: null,
+          profSubQuery: '',
+          profSubWeek: 'all',
+          profSubStatus: 'all',
+          profSelectedSubmissionId: 'sub_1',
+          profActivityWeek: 'all'
         },
-        user: null,
+        user: { id: 'test-user', email: 'student@example.org' },
         authConfig: Auth.getConfigSummary()
       };
 
-      const viewMethods = [
+      const studentViewMethods = [
         'renderDashboard',
         'renderCurriculum',
         'renderModuleDetail',
         'renderCommitments',
         'renderAccountability',
+        'renderSubmissions',
         'renderCheckins',
         'renderReviews',
         'renderJournal',
@@ -414,8 +529,15 @@
         'renderEvidence',
         'renderSettings'
       ];
+      const profViewMethods = [
+        'renderProfOverview',
+        'renderProfSubmissions',
+        'renderProfAccountability',
+        'renderProfActivity',
+        'renderSettings'
+      ];
       let allRenderedOk = true;
-      for (const fn of viewMethods) {
+      for (const fn of studentViewMethods) {
         try {
           const htmlOut = Renderers[fn](renderCtx);
           if (typeof htmlOut !== 'string' || htmlOut.trim().length < 50) {
@@ -425,7 +547,23 @@
           allRenderedOk = false;
         }
       }
-      assert('All 11 view renderers execute without errors and produce valid HTML', allRenderedOk);
+      const profCtx = {
+        ...renderCtx,
+        role: P.ROLES.PROFESSOR,
+        state: P.normalizeState({ profile: { displayName: 'Dr. Reviewer', role: 'professor' } }, MODULES),
+        user: { id: 'prof-1', email: 'prof@example.org' }
+      };
+      for (const fn of profViewMethods) {
+        try {
+          const htmlOut = Renderers[fn](profCtx);
+          if (typeof htmlOut !== 'string' || htmlOut.trim().length < 50) {
+            allRenderedOk = false;
+          }
+        } catch (_err) {
+          allRenderedOk = false;
+        }
+      }
+      assert('All Student and Professor view renderers execute without errors and produce valid HTML', allRenderedOk);
 
       // Render report
       const passedCount = results.filter((r) => r.passed).length;

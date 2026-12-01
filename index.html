@@ -59,89 +59,140 @@
         </svg>
       </div>
 
-      <div class="nav-section-label">Study Journal</div>
-      <ul class="nav-list" role="menubar">
-        <li>
-          <button type="button" class="nav-btn is-active" data-nav="dashboard">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
-            <span>Dashboard</span>
-            <span id="nav-overall-pill" class="nav-pill">0%</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" class="nav-btn" data-nav="curriculum">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
-            <span>12-Week Plan</span>
-            <span id="nav-weeks-pill" class="nav-pill">0/12</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" class="nav-btn" data-nav="module">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-            <span>Weekly Module</span>
-            <span id="nav-current-week-pill" class="nav-pill">W1</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" class="nav-btn" data-nav="commitments">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
-            <span>Weekly Commitments</span>
-            <span id="nav-commitments-pill" class="nav-pill">0/12</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" class="nav-btn" data-nav="accountability">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15v3"/><path d="M12 11v7"/><path d="M17 7v11"/></svg>
-            <span>Accountability</span>
-            <span id="nav-scorecard-pill" class="nav-pill">0%</span>
-          </button>
-        </li>
-      </ul>
+      <!-- Student Role Navigation -->
+      <div id="student-nav-container">
+        <div class="nav-section-label">Study Journal</div>
+        <ul class="nav-list" role="menubar">
+          <li>
+            <button type="button" class="nav-btn is-active" data-nav="dashboard">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+              <span>Dashboard</span>
+              <span id="nav-overall-pill" class="nav-pill">0%</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="curriculum">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
+              <span>12-Week Plan</span>
+              <span id="nav-weeks-pill" class="nav-pill">0/12</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="module">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              <span>Weekly Module</span>
+              <span id="nav-current-week-pill" class="nav-pill">W1</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="commitments">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+              <span>Weekly Commitments</span>
+              <span id="nav-commitments-pill" class="nav-pill">0/12</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="accountability">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15v3"/><path d="M12 11v7"/><path d="M17 7v11"/></svg>
+              <span>Accountability</span>
+              <span id="nav-scorecard-pill" class="nav-pill">0%</span>
+            </button>
+          </li>
+        </ul>
 
-      <div class="nav-section-label" style="margin-top: 0.75rem;">Notebook &amp; Archive</div>
-      <ul class="nav-list" role="menubar">
-        <li>
-          <button type="button" class="nav-btn" data-nav="checkins">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>
-            <span>Daily Check-in</span>
-            <span id="nav-checkins-pill" class="nav-pill">0</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" class="nav-btn" data-nav="reviews">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15l2 2 4-4"/></svg>
-            <span>Weekly Reviews</span>
-            <span id="nav-reviews-pill" class="nav-pill">0/12</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" class="nav-btn" data-nav="journal">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            <span>Reflection Journal</span>
-            <span id="nav-journal-pill" class="nav-pill">0</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" class="nav-btn" data-nav="library">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-            <span>Reading Library</span>
-            <span class="nav-pill">10</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" class="nav-btn" data-nav="evidence">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-            <span>Evidence Vault</span>
-            <span id="nav-evidence-pill" class="nav-pill">0</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" class="nav-btn" data-nav="settings">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
-            <span>Account &amp; Backup</span>
-          </button>
-        </li>
-      </ul>
+        <div class="nav-section-label" style="margin-top: 0.75rem;">Notebook &amp; Review</div>
+        <ul class="nav-list" role="menubar">
+          <li>
+            <button type="button" class="nav-btn" data-nav="submissions">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Practical Work</span>
+              <span id="nav-submissions-pill" class="nav-pill">0</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="checkins">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>
+              <span>Daily Check-in</span>
+              <span id="nav-checkins-pill" class="nav-pill">0</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="reviews">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15l2 2 4-4"/></svg>
+              <span>Weekly Reviews</span>
+              <span id="nav-reviews-pill" class="nav-pill">0/12</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="journal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span>Reflection Journal</span>
+              <span id="nav-journal-pill" class="nav-pill">0</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="library">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+              <span>Reading Library</span>
+              <span class="nav-pill">10</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="evidence">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              <span>Evidence Vault</span>
+              <span id="nav-evidence-pill" class="nav-pill">0</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="settings">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+              <span>Account &amp; Backup</span>
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Professor / Supervisor Role Navigation -->
+      <div id="professor-nav-container" style="display: none;">
+        <div class="nav-section-label">Supervisor Desk</div>
+        <ul class="nav-list" role="menubar">
+          <li>
+            <button type="button" class="nav-btn is-active" data-nav="prof-overview">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+              <span>Reviewer Dashboard</span>
+              <span id="prof-nav-progress-pill" class="nav-pill">0%</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="prof-submissions">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 15 2 2 4-4"/></svg>
+              <span>Practical Reviews</span>
+              <span id="prof-nav-pending-pill" class="nav-pill">0</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="prof-accountability">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15v3"/><path d="M12 11v7"/><path d="M17 7v11"/></svg>
+              <span>Accountability Reports</span>
+              <span id="prof-nav-commitments-pill" class="nav-pill">0/12</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="prof-activity">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="M8 14h8"/></svg>
+              <span>Check-ins &amp; Journal</span>
+              <span id="prof-nav-checkins-pill" class="nav-pill">0</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="nav-btn" data-nav="settings">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+              <span>Reviewer Account</span>
+            </button>
+          </li>
+        </ul>
+      </div>
 
       <div class="sidebar-footer">
         <div class="sync-card">
@@ -173,6 +224,7 @@
         </div>
 
         <div class="topbar-right">
+          <span id="role-badge-chip" class="role-badge-chip is-student">Student</span>
           <div class="last-updated-chip" title="Last updated date and time">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             <span>Updated: <strong id="topbar-last-updated">—</strong></span>
@@ -219,33 +271,63 @@
         <!-- 6. EVIDENCE VAULT VIEW -->
         <section id="view-evidence" class="view-panel" aria-label="Evidence and Assignments"></section>
 
+        <!-- 6B. STUDENT PRACTICAL SUBMISSIONS & FEEDBACK VIEW -->
+        <section id="view-submissions" class="view-panel" aria-label="Practical Work Submissions and Professor Feedback"></section>
+
         <!-- 7. ACCOUNT, BACKUP & SETTINGS VIEW -->
         <section id="view-settings" class="view-panel" aria-label="Account and Settings"></section>
+
+        <!-- PROFESSOR ROLE VIEWS -->
+        <section id="view-prof-overview" class="view-panel" aria-label="Professor Reviewer Dashboard"></section>
+        <section id="view-prof-submissions" class="view-panel" aria-label="Professor Practical Work Review Queue"></section>
+        <section id="view-prof-accountability" class="view-panel" aria-label="Professor Student Accountability Summary"></section>
+        <section id="view-prof-activity" class="view-panel" aria-label="Professor Student Activity and Reflections"></section>
       </main>
     </div>
 
-    <!-- Mobile Bottom Navigation -->
-    <nav class="mobile-bottom-nav" aria-label="Mobile Quick Navigation">
-      <button type="button" class="mobile-nav-item is-active" data-nav="dashboard">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
-        <span>Home</span>
-      </button>
-      <button type="button" class="mobile-nav-item" data-nav="curriculum">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
-        <span>Plan</span>
-      </button>
-      <button type="button" class="mobile-nav-item" data-nav="module">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-        <span>Module</span>
-      </button>
-      <button type="button" class="mobile-nav-item" data-nav="journal">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-        <span>Journal</span>
-      </button>
-      <button type="button" class="mobile-nav-item" data-nav="library">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-        <span>Library</span>
-      </button>
+    <!-- Mobile Bottom Navigation (Role-aware) -->
+    <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="Mobile Quick Navigation">
+      <div id="mobile-nav-student" class="mobile-nav-group">
+        <button type="button" class="mobile-nav-item is-active" data-nav="dashboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+          <span>Home</span>
+        </button>
+        <button type="button" class="mobile-nav-item" data-nav="curriculum">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
+          <span>Plan</span>
+        </button>
+        <button type="button" class="mobile-nav-item" data-nav="submissions">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span>Submit</span>
+        </button>
+        <button type="button" class="mobile-nav-item" data-nav="checkins">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>
+          <span>Check-in</span>
+        </button>
+        <button type="button" class="mobile-nav-item" data-nav="journal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>Journal</span>
+        </button>
+      </div>
+
+      <div id="mobile-nav-professor" class="mobile-nav-group" hidden>
+        <button type="button" class="mobile-nav-item is-active" data-nav="prof-overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+          <span>Overview</span>
+        </button>
+        <button type="button" class="mobile-nav-item" data-nav="prof-submissions">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 15 2 2 4-4"/></svg>
+          <span>Reviews</span>
+        </button>
+        <button type="button" class="mobile-nav-item" data-nav="prof-accountability">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18"/><path d="M7 15v3"/><path d="M12 11v7"/><path d="M17 7v11"/></svg>
+          <span>Reports</span>
+        </button>
+        <button type="button" class="mobile-nav-item" data-nav="prof-activity">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="M8 14h8"/></svg>
+          <span>Activity</span>
+        </button>
+      </div>
     </nav>
   </div>
 
@@ -278,6 +360,9 @@
         <div id="auth-name-group" class="field-group" style="display: none;">
           <label class="field-label" for="auth-display-name">Your Name</label>
           <input id="auth-display-name" class="input" type="text" placeholder="e.g., Maya Patel" autocomplete="name" />
+          <small style="color: var(--text-muted); font-size: 0.76rem; margin-top: 0.25rem;">
+            Public sign-ups open as Student accounts. Supervisor/Professor access is assigned securely in Supabase.
+          </small>
         </div>
 
         <div class="field-group">

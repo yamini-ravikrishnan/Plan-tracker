@@ -18,25 +18,62 @@
     module: 'Weekly Learning Module',
     commitments: 'Weekly Commitments & Targets',
     accountability: 'Accountability Scorecard',
+    submissions: 'Practical Work & Feedback',
     checkins: 'Daily Accountability Check-in',
     reviews: 'Weekly Accountability Reviews',
     journal: 'Personal Reflection Journal',
     library: 'Psychology Reading Library',
     evidence: 'Evidence & Assignments Vault',
-    settings: 'Account, Cloud Sync & Backup'
+    settings: 'Account, Cloud Sync & Backup',
+    'prof-overview': 'Supervisor Reviewer Dashboard',
+    'prof-submissions': 'Practical Work Review Queue',
+    'prof-accountability': 'Student Accountability Reports',
+    'prof-activity': 'Student Check-ins & Reflections'
   };
+
+  const STUDENT_VIEWS = new Set([
+    'dashboard',
+    'curriculum',
+    'module',
+    'commitments',
+    'accountability',
+    'submissions',
+    'checkins',
+    'reviews',
+    'journal',
+    'library',
+    'evidence',
+    'settings'
+  ]);
+
+  const PROFESSOR_VIEWS = new Set([
+    'prof-overview',
+    'prof-submissions',
+    'prof-accountability',
+    'prof-activity',
+    'settings'
+  ]);
 
   const appState = {
     activeView: 'dashboard',
     selectedWeek: 1,
     user: null,
+    role: Progress.ROLES.STUDENT,
     authMode: 'signin',
     data: Progress.createDefaultState(),
+    studentData: null,
+    supervision: null,
+    migrationPending: false,
     filters: {
       curriculumQuery: '',
       curriculumStatus: 'all',
       commitmentWeek: 1,
       commitmentStatus: 'all',
+      submissionQuery: '',
+      submissionWeek: 'all',
+      submissionStatus: 'all',
+      submissionFormWeek: 1,
+      editingSubmissionId: null,
       checkinDate: Progress.getTodayDateString(),
       checkinQuery: '',
       checkinWeek: 'all',
@@ -52,7 +89,12 @@
       libraryAccess: 'all',
       evidenceQuery: '',
       evidenceWeek: 'all',
-      editingEvidenceId: null
+      editingEvidenceId: null,
+      profSubQuery: '',
+      profSubWeek: 'all',
+      profSubStatus: 'all',
+      profSelectedSubmissionId: null,
+      profActivityWeek: 'all'
     }
   };
 
@@ -107,7 +149,26 @@
   }
 
   function updateChrome() {
+    const isProfessor = appState.role === Progress.ROLES.PROFESSOR;
     const stats = Progress.calculateOverallStats(appState.data, Modules);
+    const subSummary = Progress.calculatePracticalSubmissionsSummary(appState.data, Modules);
+
+    if (els.studentNavContainer) {
+      els.studentNavContainer.style.display = isProfessor ? 'none' : 'block';
+    }
+    if (els.professorNavContainer) {
+      els.professorNavContainer.style.display = isProfessor ? 'block' : 'none';
+    }
+    if (els.mobileNavStudent) {
+      els.mobileNavStudent.hidden = isProfessor;
+    }
+    if (els.mobileNavProfessor) {
+      els.mobileNavProfessor.hidden = !isProfessor;
+    }
+    if (els.roleBadgeChip) {
+      els.roleBadgeChip.textContent = isProfessor ? 'Professor Reviewer' : 'Student';
+      els.roleBadgeChip.className = `role-badge-chip ${isProfessor ? 'is-professor' : 'is-student'}`;
+    }
 
     if (els.navOverallPill) els.navOverallPill.textContent = `${stats.overallPercentage}%`;
     if (els.navWeeksPill) els.navWeeksPill.textContent = `${stats.completedWeeks}/12`;
@@ -118,6 +179,9 @@
     if (els.navScorecardPill) {
       els.navScorecardPill.textContent = `${stats.overallPercentage}%`;
     }
+    if (els.navSubmissionsPill) {
+      els.navSubmissionsPill.textContent = String(subSummary.totalSubmissions);
+    }
     if (els.navCheckinsPill) {
       els.navCheckinsPill.textContent = String((appState.data.dailyCheckins || []).length);
     }
@@ -126,14 +190,38 @@
     }
     if (els.navJournalPill) els.navJournalPill.textContent = String(appState.data.reflections.length);
     if (els.navEvidencePill) els.navEvidencePill.textContent = String(appState.data.evidence.length);
+
+    if (isProfessor) {
+      const stuState = appState.studentData;
+      const profOverview = stuState ? Progress.calculateProfessorOverview(stuState, Modules) : null;
+      if (els.profNavProgressPill) {
+        els.profNavProgressPill.textContent = profOverview ? `${profOverview.overallStats.overallPercentage}%` : '—';
+      }
+      if (els.profNavPendingPill) {
+        els.profNavPendingPill.textContent = profOverview ? String(profOverview.submissionsSummary.pendingReviewCount) : '0';
+      }
+      if (els.profNavCommitmentsPill) {
+        els.profNavCommitmentsPill.textContent = profOverview
+          ? `${profOverview.commitmentsSummary.totalCommitments}/12`
+          : '0/12';
+      }
+      if (els.profNavCheckinsPill) {
+        els.profNavCheckinsPill.textContent = profOverview ? String(profOverview.checkins.length) : '0';
+      }
+    }
+
+    const activeTimestamp =
+      isProfessor && appState.studentData
+        ? appState.studentData.lastUpdated
+        : appState.data.lastUpdated;
     if (els.topbarLastUpdated) {
-      els.topbarLastUpdated.textContent = Progress.formatTimestamp(appState.data.lastUpdated);
+      els.topbarLastUpdated.textContent = Progress.formatTimestamp(activeTimestamp);
     }
 
     if (appState.user) {
-      setSyncIndicator('Cloud Synced (Supabase)', 'cloud');
+      setSyncIndicator(isProfessor ? 'Reviewer Connected (Supabase)' : 'Cloud Synced (Supabase)', 'cloud');
       if (els.sidebarUserEmail) els.sidebarUserEmail.textContent = appState.user.email || 'Signed in';
-      if (els.sidebarAuthBtn) els.sidebarAuthBtn.textContent = 'Account & Sync';
+      if (els.sidebarAuthBtn) els.sidebarAuthBtn.textContent = isProfessor ? 'Reviewer Account' : 'Account & Sync';
       if (els.topbarAuthBtn) els.topbarAuthBtn.textContent = appState.data.profile.displayName;
     } else {
       const cfg = Auth.getConfigSummary();
@@ -153,6 +241,10 @@
     const stats = Progress.calculateOverallStats(appState.data, Modules);
     const ctx = {
       state: appState.data,
+      studentState: appState.studentData,
+      role: appState.role,
+      supervision: appState.supervision,
+      migrationPending: appState.migrationPending,
       stats,
       modules: Modules,
       books: Books,
@@ -175,12 +267,17 @@
       if (appState.activeView === 'module') panel.innerHTML = Renderers.renderModuleDetail(ctx);
       if (appState.activeView === 'commitments') panel.innerHTML = Renderers.renderCommitments(ctx);
       if (appState.activeView === 'accountability') panel.innerHTML = Renderers.renderAccountability(ctx);
+      if (appState.activeView === 'submissions') panel.innerHTML = Renderers.renderSubmissions(ctx);
       if (appState.activeView === 'checkins') panel.innerHTML = Renderers.renderCheckins(ctx);
       if (appState.activeView === 'reviews') panel.innerHTML = Renderers.renderReviews(ctx);
       if (appState.activeView === 'journal') panel.innerHTML = Renderers.renderJournal(ctx);
       if (appState.activeView === 'library') panel.innerHTML = Renderers.renderLibrary(ctx);
       if (appState.activeView === 'evidence') panel.innerHTML = Renderers.renderEvidence(ctx);
       if (appState.activeView === 'settings') panel.innerHTML = Renderers.renderSettings(ctx);
+      if (appState.activeView === 'prof-overview') panel.innerHTML = Renderers.renderProfOverview(ctx);
+      if (appState.activeView === 'prof-submissions') panel.innerHTML = Renderers.renderProfSubmissions(ctx);
+      if (appState.activeView === 'prof-accountability') panel.innerHTML = Renderers.renderProfAccountability(ctx);
+      if (appState.activeView === 'prof-activity') panel.innerHTML = Renderers.renderProfActivity(ctx);
     }
 
     updateChrome();
@@ -198,19 +295,25 @@
 
   function navigateTo(viewName, options) {
     const opts = options || {};
-    if (!VIEW_TITLES[viewName]) return;
-    appState.activeView = viewName;
+    const isProfessor = appState.role === Progress.ROLES.PROFESSOR;
+    const allowedSet = isProfessor ? PROFESSOR_VIEWS : STUDENT_VIEWS;
+    let targetView = viewName;
+    if (!allowedSet.has(targetView)) {
+      targetView = isProfessor ? 'prof-overview' : 'dashboard';
+    }
+    if (!VIEW_TITLES[targetView]) return;
+    appState.activeView = targetView;
 
     if (opts.week) {
       appState.selectedWeek = Progress.clampWeek(opts.week);
     }
 
     document.querySelectorAll('.view-panel').forEach((p) => {
-      p.classList.toggle('is-active', p.id === `view-${viewName}`);
+      p.classList.toggle('is-active', p.id === `view-${targetView}`);
     });
 
     document.querySelectorAll('[data-nav]').forEach((btn) => {
-      const isActive = btn.getAttribute('data-nav') === viewName;
+      const isActive = btn.getAttribute('data-nav') === targetView;
       btn.classList.toggle('is-active', isActive);
       if (isActive) {
         btn.setAttribute('aria-current', 'page');
@@ -221,14 +324,16 @@
 
     if (els.topbarTitle) {
       els.topbarTitle.textContent =
-        viewName === 'module'
+        targetView === 'module'
           ? `Week ${appState.selectedWeek}: ${(Modules.find((m) => m.week === appState.selectedWeek) || {}).title || ''}`
-          : VIEW_TITLES[viewName];
+          : VIEW_TITLES[targetView];
     }
 
     closeMobileDrawer();
     renderActiveView();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!opts.skipScroll) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }
 
   function openMobileDrawer() {
@@ -643,6 +748,139 @@
     }
   }
 
+  async function savePracticalSubmission(payload) {
+    if (appState.role === Progress.ROLES.PROFESSOR) {
+      showToast('Reviewer accounts cannot create or edit student submissions.', 'error');
+      return;
+    }
+
+    const title = (payload.title || '').trim();
+    const summaryNotes = (payload.summaryNotes || '').trim();
+    const rawUrl = (payload.submissionUrl || '').trim();
+
+    if (!title) {
+      showToast('Please enter a submission title.', 'error');
+      return;
+    }
+    if (!summaryNotes) {
+      showToast('Please write a summary or practical response before submitting.', 'error');
+      return;
+    }
+    if (rawUrl && !Progress.isValidHttpUrl(rawUrl)) {
+      showToast('Please enter a valid https:// or http:// link (or leave the URL blank).', 'error');
+      return;
+    }
+
+    const weekNum = Progress.clampWeek(payload.weekNumber);
+    const now = new Date().toISOString();
+    const existing = payload.id
+      ? (appState.data.practicalSubmissions || []).find((s) => s.id === payload.id)
+      : null;
+
+    const entry = {
+      id: existing ? existing.id : Progress.generateId('sub'),
+      dbId: existing ? existing.dbId || null : null,
+      weekNumber: weekNum,
+      taskId: (payload.taskId || '').trim(),
+      title: title.slice(0, 180),
+      submissionType: payload.submissionType || Progress.SUBMISSION_TYPES[0],
+      submissionUrl: rawUrl,
+      summaryNotes: summaryNotes.slice(0, 3000),
+      createdAt: existing ? existing.createdAt : now,
+      updatedAt: now
+    };
+
+    appState.data.practicalSubmissions = appState.data.practicalSubmissions || [];
+    if (existing) {
+      appState.data.practicalSubmissions = appState.data.practicalSubmissions.map((s) =>
+        s.id === existing.id ? entry : s
+      );
+    } else {
+      appState.data.practicalSubmissions.unshift(entry);
+    }
+
+    appState.filters.editingSubmissionId = null;
+    appState.filters.submissionFormWeek = weekNum;
+    renderActiveView();
+    showToast(existing ? 'Practical submission updated!' : 'Practical work submitted for professor review!', 'success');
+
+    try {
+      const res = await Storage.upsertPracticalSubmission(
+        appState.user,
+        entry,
+        appState.data,
+        { resubmit: Boolean(payload.resubmit) }
+      );
+      if (res && res.migrationPending) {
+        showToast('Saved locally. Run SQL migration 005 in Supabase to share submissions with your professor.', 'error');
+      }
+      renderActiveView();
+    } catch (err) {
+      showToast(`Cloud save error: ${err.message}`, 'error');
+    }
+  }
+
+  async function removePracticalSubmission(submissionId) {
+    if (appState.role === Progress.ROLES.PROFESSOR) {
+      showToast('Reviewer accounts cannot delete student submissions.', 'error');
+      return;
+    }
+    appState.data.practicalSubmissions = (appState.data.practicalSubmissions || []).filter(
+      (s) => s.id !== submissionId
+    );
+    if (appState.data.submissionReviews && appState.data.submissionReviews[submissionId]) {
+      delete appState.data.submissionReviews[submissionId];
+    }
+    if (appState.filters.editingSubmissionId === submissionId) {
+      appState.filters.editingSubmissionId = null;
+    }
+    renderActiveView();
+    showToast('Practical submission removed.');
+
+    try {
+      await Storage.deletePracticalSubmission(appState.user, submissionId, appState.data);
+      updateChrome();
+    } catch (err) {
+      showToast(`Cloud delete error: ${err.message}`, 'error');
+    }
+  }
+
+  async function saveProfessorReviewSubmission(payload) {
+    if (appState.role !== Progress.ROLES.PROFESSOR) {
+      showToast('Only an assigned Professor account can submit review feedback.', 'error');
+      return;
+    }
+    if (!appState.studentData || !appState.supervision) {
+      showToast('No linked student workspace loaded.', 'error');
+      return;
+    }
+
+    const sub = (appState.studentData.practicalSubmissions || []).find(
+      (s) => s.id === payload.submissionId
+    );
+    if (!sub) {
+      showToast('Selected submission not found.', 'error');
+      return;
+    }
+
+    try {
+      await Storage.saveProfessorReview(
+        appState.user,
+        appState.supervision.studentId,
+        sub,
+        {
+          status: payload.status,
+          professorFeedback: payload.professorFeedback
+        },
+        appState.studentData
+      );
+      renderActiveView();
+      showToast(`Review saved as "${payload.status}".`, 'success');
+    } catch (err) {
+      showToast(`Review save failed: ${err.message}`, 'error');
+    }
+  }
+
   /* ========================================================================
      EXPORT & IMPORT JSON
      ======================================================================== */
@@ -734,29 +972,50 @@
     appState.user = user;
     appState.filters.editingReflectionId = null;
     appState.filters.editingEvidenceId = null;
+    appState.filters.editingSubmissionId = null;
+    appState.filters.profSelectedSubmissionId = null;
 
     if (user) {
       try {
         setSyncIndicator('Syncing from cloud...', 'syncing');
-        const cloudData = await Storage.loadCloudState(user, Modules);
-        // If cloud profile is brand-new & empty, preserve any guest progress from before sign-in
-        const guestData = Storage.readLocalState(null, Modules);
-        if (!Storage.hasMeaningfulData(cloudData) && Storage.hasMeaningfulData(guestData)) {
-          guestData.profile.displayName =
-            cloudData.profile.displayName || guestData.profile.displayName;
-          appState.data = guestData;
-          await Storage.syncFullStateToCloud(user, appState.data);
-          Storage.clearGuestLocalState();
-          showToast('Your local progress was synced to your new cloud account!', 'success');
+        const workspace = await Storage.loadSessionWorkspace(user, Modules);
+        appState.role = workspace.role || Progress.ROLES.STUDENT;
+        appState.supervision = workspace.supervision || null;
+        appState.migrationPending = Boolean(workspace.migrationPending);
+
+        if (appState.role === Progress.ROLES.PROFESSOR) {
+          appState.data = workspace.ownState;
+          appState.studentData = workspace.studentState || null;
         } else {
-          appState.data = cloudData;
+          appState.studentData = null;
+          // If cloud student profile is brand-new & empty, preserve any guest progress from before sign-in
+          const guestData = Storage.readLocalState(null, Modules);
+          if (!Storage.hasMeaningfulData(workspace.ownState) && Storage.hasMeaningfulData(guestData)) {
+            guestData.profile.displayName =
+              workspace.ownState.profile.displayName || guestData.profile.displayName;
+            guestData.profile.role = Progress.ROLES.STUDENT;
+            appState.data = guestData;
+            await Storage.syncFullStateToCloud(user, appState.data);
+            Storage.clearGuestLocalState();
+            showToast('Your local progress was synced to your new cloud account!', 'success');
+          } else {
+            appState.data = workspace.ownState;
+          }
         }
       } catch (err) {
+        appState.role = Progress.ROLES.STUDENT;
+        appState.studentData = null;
+        appState.supervision = null;
+        appState.migrationPending = false;
         const cached = Storage.readLocalState(user.id, Modules);
         appState.data = cached || Progress.createDefaultState();
         showToast(`Loaded offline cache (${err.message}).`, 'error');
       }
     } else {
+      appState.role = Progress.ROLES.STUDENT;
+      appState.studentData = null;
+      appState.supervision = null;
+      appState.migrationPending = false;
       appState.data = Storage.readLocalState(null, Modules) || Progress.createDefaultState();
     }
 
@@ -766,7 +1025,17 @@
     appState.filters.reviewWeek = activeWk;
     appState.filters.journalFormWeek = activeWk;
     appState.filters.checkinFormWeek = activeWk;
-    renderActiveView();
+    appState.filters.submissionFormWeek = activeWk;
+
+    if (appState.role === Progress.ROLES.PROFESSOR) {
+      navigateTo(PROFESSOR_VIEWS.has(appState.activeView) ? appState.activeView : 'prof-overview', {
+        skipScroll: true
+      });
+    } else {
+      navigateTo(STUDENT_VIEWS.has(appState.activeView) ? appState.activeView : 'dashboard', {
+        skipScroll: true
+      });
+    }
   }
 
   /* ========================================================================
@@ -918,6 +1187,61 @@
       if (e.target.id === 'ev-cancel-edit') {
         appState.filters.editingEvidenceId = null;
         renderActiveView();
+        return;
+      }
+
+      const submitWeekPracticalBtn = e.target.closest('[data-submit-week-practical]');
+      if (submitWeekPracticalBtn) {
+        appState.filters.submissionFormWeek = Progress.clampWeek(
+          submitWeekPracticalBtn.getAttribute('data-submit-week-practical')
+        );
+        appState.filters.editingSubmissionId = null;
+        navigateTo('submissions');
+        return;
+      }
+
+      const editSubBtn = e.target.closest('[data-edit-submission]');
+      if (editSubBtn) {
+        appState.filters.editingSubmissionId = editSubBtn.getAttribute('data-edit-submission');
+        renderActiveView();
+        return;
+      }
+
+      const delSubBtn = e.target.closest('[data-delete-submission]');
+      if (delSubBtn) {
+        removePracticalSubmission(delSubBtn.getAttribute('data-delete-submission'));
+        return;
+      }
+
+      if (e.target.id === 'cancel-edit-submission') {
+        appState.filters.editingSubmissionId = null;
+        renderActiveView();
+        return;
+      }
+
+      const profOpenSubBtn = e.target.closest('[data-prof-open-submission]');
+      if (profOpenSubBtn) {
+        appState.filters.profSelectedSubmissionId = profOpenSubBtn.getAttribute('data-prof-open-submission');
+        navigateTo('prof-submissions');
+        return;
+      }
+
+      const profSelectSubBtn = e.target.closest('[data-prof-select-submission]');
+      if (profSelectSubBtn) {
+        appState.filters.profSelectedSubmissionId = profSelectSubBtn.getAttribute('data-prof-select-submission');
+        renderActiveView();
+        return;
+      }
+
+      if (e.target.id === 'prof-refresh-data-btn') {
+        hydrateSessionUser(appState.user).then(() => {
+          showToast('Live student records refreshed.', 'success');
+        });
+        return;
+      }
+
+      if (e.target.id === 'prof-signin-cta') {
+        openAuthModal('signin');
         return;
       }
 
@@ -1081,6 +1405,49 @@
         return;
       }
 
+      if (e.target.id === 'submission-status-filter') {
+        appState.filters.submissionStatus = e.target.value;
+        renderActiveView();
+        return;
+      }
+
+      if (e.target.id === 'submission-week-filter') {
+        appState.filters.submissionWeek = e.target.value;
+        renderActiveView();
+        return;
+      }
+
+      if (e.target.id === 'sub-week') {
+        appState.filters.submissionFormWeek = Progress.clampWeek(e.target.value);
+        const mod = Modules.find((m) => m.week === appState.filters.submissionFormWeek);
+        const taskSelect = document.getElementById('sub-task-id');
+        if (taskSelect && mod) {
+          taskSelect.innerHTML = `<option value="">General Week ${mod.week} Practical Work</option>` +
+            mod.tasks
+              .map((t) => `<option value="${Renderers.escapeHtml(t.id)}">${Renderers.escapeHtml(t.label)}</option>`)
+              .join('');
+        }
+        return;
+      }
+
+      if (e.target.id === 'prof-sub-status-filter') {
+        appState.filters.profSubStatus = e.target.value;
+        renderActiveView();
+        return;
+      }
+
+      if (e.target.id === 'prof-sub-week-filter') {
+        appState.filters.profSubWeek = e.target.value;
+        renderActiveView();
+        return;
+      }
+
+      if (e.target.id === 'prof-activity-week-filter') {
+        appState.filters.profActivityWeek = e.target.value;
+        renderActiveView();
+        return;
+      }
+
       if (e.target.id === 'import-json-input' && e.target.files && e.target.files[0]) {
         importBackupFile(e.target.files[0]);
         e.target.value = '';
@@ -1103,6 +1470,12 @@
         renderActiveView({ preserveFocus: true });
       } else if (e.target.id === 'checkin-search-input') {
         appState.filters.checkinQuery = e.target.value;
+        renderActiveView({ preserveFocus: true });
+      } else if (e.target.id === 'submission-search-input') {
+        appState.filters.submissionQuery = e.target.value;
+        renderActiveView({ preserveFocus: true });
+      } else if (e.target.id === 'prof-sub-search') {
+        appState.filters.profSubQuery = e.target.value;
         renderActiveView({ preserveFocus: true });
       }
     });
@@ -1203,12 +1576,47 @@
         return;
       }
 
+      if (e.target.id === 'submission-form') {
+        e.preventDefault();
+        const resubmitCheckbox = document.getElementById('sub-resubmit');
+        await savePracticalSubmission({
+          id: document.getElementById('sub-id').value || null,
+          weekNumber: Number(document.getElementById('sub-week').value),
+          taskId: document.getElementById('sub-task-id').value,
+          submissionType: document.getElementById('sub-type').value,
+          title: document.getElementById('sub-title').value,
+          submissionUrl: document.getElementById('sub-url').value,
+          summaryNotes: document.getElementById('sub-notes').value,
+          resubmit: resubmitCheckbox ? Boolean(resubmitCheckbox.checked) : false
+        });
+        return;
+      }
+
+      if (e.target.id === 'prof-review-form') {
+        e.preventDefault();
+        await saveProfessorReviewSubmission({
+          submissionId: document.getElementById('prof-rev-submission-id').value,
+          status: document.getElementById('prof-rev-status').value,
+          professorFeedback: document.getElementById('prof-rev-feedback').value
+        });
+        return;
+      }
+
       if (e.target.id === 'profile-form') {
         e.preventDefault();
-        appState.data.profile.displayName = document.getElementById('prof-name').value.trim() || 'Psychology Learner';
-        appState.data.profile.learningGoal = document.getElementById('prof-goal').value.trim();
-        appState.data.profile.currentWeek = Progress.clampWeek(document.getElementById('prof-week').value);
-        appState.selectedWeek = appState.data.profile.currentWeek;
+        const isProfessor = appState.role === Progress.ROLES.PROFESSOR;
+        appState.data.profile.displayName =
+          document.getElementById('prof-name').value.trim() ||
+          (isProfessor ? 'Psychology Professor' : 'Psychology Learner');
+        if (!isProfessor) {
+          const goalEl = document.getElementById('prof-goal');
+          const weekEl = document.getElementById('prof-week');
+          if (goalEl) appState.data.profile.learningGoal = goalEl.value.trim();
+          if (weekEl) {
+            appState.data.profile.currentWeek = Progress.clampWeek(weekEl.value);
+            appState.selectedWeek = appState.data.profile.currentWeek;
+          }
+        }
         renderActiveView();
         try {
           await Storage.saveProfileAndMeta(appState.user, appState.data);
@@ -1347,15 +1755,25 @@
       sidebarSyncDot: document.getElementById('sidebar-sync-dot'),
       sidebarSyncLabel: document.getElementById('sidebar-sync-label'),
       sidebarUserEmail: document.getElementById('sidebar-user-email'),
+      studentNavContainer: document.getElementById('student-nav-container'),
+      professorNavContainer: document.getElementById('professor-nav-container'),
+      mobileNavStudent: document.getElementById('mobile-nav-student'),
+      mobileNavProfessor: document.getElementById('mobile-nav-professor'),
+      roleBadgeChip: document.getElementById('role-badge-chip'),
       navOverallPill: document.getElementById('nav-overall-pill'),
       navWeeksPill: document.getElementById('nav-weeks-pill'),
       navCurrentWeekPill: document.getElementById('nav-current-week-pill'),
       navCommitmentsPill: document.getElementById('nav-commitments-pill'),
       navScorecardPill: document.getElementById('nav-scorecard-pill'),
+      navSubmissionsPill: document.getElementById('nav-submissions-pill'),
       navCheckinsPill: document.getElementById('nav-checkins-pill'),
       navReviewsPill: document.getElementById('nav-reviews-pill'),
       navJournalPill: document.getElementById('nav-journal-pill'),
       navEvidencePill: document.getElementById('nav-evidence-pill'),
+      profNavProgressPill: document.getElementById('prof-nav-progress-pill'),
+      profNavPendingPill: document.getElementById('prof-nav-pending-pill'),
+      profNavCommitmentsPill: document.getElementById('prof-nav-commitments-pill'),
+      profNavCheckinsPill: document.getElementById('prof-nav-checkins-pill'),
       authModal: document.getElementById('auth-modal'),
       closeAuthModal: document.getElementById('close-auth-modal'),
       authUnconfiguredNotice: document.getElementById('auth-unconfigured-notice'),

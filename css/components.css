@@ -1178,9 +1178,18 @@
 
 .scorecard-svg-chart {
   width: 100%;
-  min-width: 500px;
+  min-width: 0;
   height: auto;
   display: block;
+}
+
+.feedback-quote-box {
+  background: linear-gradient(135deg, #F6FAF7 0%, #FFFDF9 100%);
+  border: 1px solid rgba(111, 149, 132, 0.32);
+  border-left: 3.5px solid var(--muted-blue);
+  border-radius: var(--radius-md);
+  padding: 0.85rem 1rem;
+  color: var(--text-primary);
 }
 
 .task-proportion-bar {
@@ -1483,5 +1492,33 @@
   .doodle-corner {
     opacity: 0.45;
     transform: scale(0.84);
+  }
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 1.15rem;
+  }
+
+  .hero-banner,
+  .module-hero,
+  .modal-dialog {
+    padding: 1.2rem;
+  }
+
+  .search-box {
+    min-width: 0;
+    width: 100%;
+    flex-basis: 100%;
+  }
+
+  .card-title,
+  .entry-header,
+  .hero-title {
+    overflow-wrap: anywhere;
+  }
+
+  .progress-ring-card {
+    align-self: stretch;
   }
 }

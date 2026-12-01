@@ -37,10 +37,28 @@ Supabase gives you a free PostgreSQL database, user sign-up/sign-in, and **Row L
    - Strict Row Level Security policies (`auth.uid() = id` / `auth.uid() = user_id`)
 
 ### Step 2B: Apply Additive Feature Migrations (Existing Projects)
-If your Supabase project already has the base tables from `supabase/schema.sql`, run these three safe, additive migration scripts in order inside **SQL Editor → New query** (they use `CREATE TABLE IF NOT EXISTS` and `DROP POLICY IF EXISTS` and preserve all existing user data):
+If your Supabase project already has the base tables from `supabase/schema.sql`, run these safe, additive migration scripts in order inside **SQL Editor → New query** (they use `CREATE TABLE IF NOT EXISTS` and `DROP POLICY IF EXISTS` and preserve all existing user data):
 1. `supabase/migrations/002_weekly_commitments.sql` — creates `public.weekly_commitments` with `UNIQUE (user_id, week_number)` and RLS (`auth.uid() = user_id`).
 2. `supabase/migrations/003_daily_checkins.sql` — creates `public.daily_checkins` with `UNIQUE (user_id, checkin_date)` and RLS (`auth.uid() = user_id`).
 3. `supabase/migrations/004_weekly_reviews.sql` — creates `public.weekly_reviews` with `UNIQUE (user_id, week_number)` and RLS (`auth.uid() = user_id`).
+4. `supabase/migrations/005_professor_review_system.sql` — adds protected `profiles.role` (`student` | `professor`), creates `public.supervisions`, `public.practical_submissions`, `public.submission_reviews`, `resubmit_practical_work()` RPC, read-only Professor `SELECT` policies on all student learning tables, and strict separation of submission vs. review permissions.
+
+### Step 2C: Set Up Your Two Accounts (Student & Professor)
+Public sign-ups in the app **always** create standard `student` accounts (users cannot self-promote to `professor`). To configure the Professor Reviewer account:
+1. Have the Student create/sign in with their account normally via the app's **Create Account** modal (or keep the existing student account).
+2. Have the Professor create/sign in once with their own email & password via **Create Account**.
+3. Open **Supabase Dashboard → Authentication → Users** to copy each user's **User UID** (`<STUDENT_UUID>` and `<PROFESSOR_UUID>`).
+4. Run this two-statement query in **Supabase SQL Editor** (replacing only the UUID placeholders):
+   ```sql
+   UPDATE public.profiles
+   SET role = 'professor'
+   WHERE id = '<PROFESSOR_UUID>';
+
+   INSERT INTO public.supervisions (professor_id, student_id)
+   VALUES ('<PROFESSOR_UUID>', '<STUDENT_UUID>')
+   ON CONFLICT (student_id) DO NOTHING;
+   ```
+5. When the Professor signs into the app next time, it opens the dedicated **Supervisor Reviewer Dashboard** directly, paired strictly to that single Student account.
 
 ### Step 3: Configure Authentication URLs
 1. In Supabase Dashboard, go to **Authentication** → **URL Configuration**.
@@ -104,7 +122,7 @@ Open `tests/test-runner.html` in your browser and confirm **all 24 automated che
 - [ ] URL validator accepts `https://` and blocks `javascript:` URLs
 - [ ] JSON import validator rejects malformed backups and normalises valid backups
 - [ ] Dashboard insights, Weekly Commitments, Daily Check-ins deduplication, Accountability Scorecard missing-data guards, and Weekly Accountability Reviews pass
-- [ ] Per-user `localStorage` isolation (User A vs. User B), `sb_secret_` frontend key blocking, and all 11 UI view renderers produce valid HTML without errors
+- [ ] Per-user `localStorage` isolation (User A vs. User B), `sb_secret_` frontend key blocking, and all Student &amp; Professor UI view renderers produce valid HTML without errors
 
 ### B. Manual End-to-End Verification
 - [ ] **Navigation & Responsiveness:** Test Dashboard, 12-Week Plan, Weekly Module, Weekly Commitments, Accountability Scorecard, Daily Check-in, Weekly Reviews, Reflection Journal, Reading Library, Evidence Vault, and Account & Backup on desktop and mobile widths (`375px`, `768px`, `1280px`).

@@ -56,6 +56,7 @@
       Object.keys(state.weeklyCommitments || {}).length > 0 ||
       Object.keys(state.weeklyReviews || {}).length > 0 ||
       (state.dailyCheckins && state.dailyCheckins.length > 0) ||
+      (state.practicalSubmissions && state.practicalSubmissions.length > 0) ||
       (state.reflections && state.reflections.length > 0) ||
       (state.evidence && state.evidence.length > 0) ||
       Object.keys(state.readingStatuses || {}).length > 0
@@ -84,25 +85,47 @@
     return isMissingTableError(err, 'weekly_reviews');
   }
 
-  /**
-   * Loads the full user state from Supabase (and caches locally).
-   */
-  async function loadCloudState(user, modules) {
-    const sb = SkillTrack.Auth.getClient();
-    if (!sb || !user) {
-      return readLocalState(null, modules) || Progress.createDefaultState();
+  function isMissingSubmissionTablesError(err) {
+    return (
+      isMissingTableError(err, 'practical_submissions') ||
+      isMissingTableError(err, 'submission_reviews') ||
+      isMissingTableError(err, 'supervisions')
+    );
+  }
+
+  function assertStudentWritable(state) {
+    if (state && state.profile && state.profile.role === Progress.ROLES.PROFESSOR) {
+      throw new Error('Reviewer accounts cannot edit student learning records.');
     }
+  }
 
-    const userId = user.id;
+  /**
+   * Loads all student tables for a given student userId (read-only when called by Professor).
+   */
+  async function fetchStudentStateFromSupabase(sb, studentId, fallbackName, modules, options) {
+    const opts = options || {};
+    const readOnly = Boolean(opts.readOnly);
 
-    const [profileRes, progressRes, reflectionsRes, evidenceRes, commitmentsRes, checkinsRes, reviewsRes] = await Promise.all([
-      sb.from('profiles').select('*').eq('id', userId).maybeSingle(),
-      sb.from('weekly_progress').select('*').eq('user_id', userId),
-      sb.from('reflections').select('*').eq('user_id', userId).order('updated_at', { ascending: false }),
-      sb.from('evidence_items').select('*').eq('user_id', userId).order('updated_at', { ascending: false }),
-      sb.from('weekly_commitments').select('*').eq('user_id', userId).order('week_number', { ascending: true }),
-      sb.from('daily_checkins').select('*').eq('user_id', userId).order('checkin_date', { ascending: false }),
-      sb.from('weekly_reviews').select('*').eq('user_id', userId).order('week_number', { ascending: false })
+    const [
+      profileRes,
+      progressRes,
+      reflectionsRes,
+      evidenceRes,
+      commitmentsRes,
+      checkinsRes,
+      reviewsRes,
+      submissionsRes,
+      subReviewsRes
+    ] = await Promise.all([
+      sb.from('profiles').select('*').eq('id', studentId).maybeSingle(),
+      sb.from('weekly_progress').select('*').eq('user_id', studentId),
+      sb.from('reflections').select('*').eq('user_id', studentId).order('updated_at', { ascending: false }),
+      sb.from('evidence_items').select('*').eq('user_id', studentId).order('updated_at', { ascending: false }),
+      sb.from('weekly_commitments').select('*').eq('user_id', studentId).order('week_number', { ascending: true }),
+      sb.from('daily_checkins').select('*').eq('user_id', studentId).order('checkin_date', { ascending: false }),
+      sb.from('weekly_reviews').select('*').eq('user_id', studentId).order('week_number', { ascending: false }),
+      sb.from('practical_submissions').select('*').eq('user_id', studentId).order('updated_at', { ascending: false }),
+      sb.from('submission_reviews').select('*').eq('student_id', studentId).order('updated_at', { ascending: false })
     ]);
 
     if (profileRes.error) throw profileRes.error;
@@ -118,33 +141,44 @@
     if (reviewsRes.error && !isMissingReviewsTableError(reviewsRes.error)) {
       throw reviewsRes.error;
     }
+    if (submissionsRes.error && !isMissingSubmissionTablesError(submissionsRes.error)) {
+      throw submissionsRes.error;
+    }
+    if (subReviewsRes.error && !isMissingSubmissionTablesError(subReviewsRes.error)) {
+      throw subReviewsRes.error;
+    }
+
+    const migrationPending = Boolean(
+      (submissionsRes.error && isMissingSubmissionTablesError(submissionsRes.error)) ||
+      (subReviewsRes.error && isMissingSubmissionTablesError(subReviewsRes.error))
+    );
 
     const state = Progress.createDefaultState();
-    const fallbackName =
-      (user.user_metadata && user.user_metadata.display_name) ||
-      (user.email ? user.email.split('@')[0] : 'Psychology Learner');
 
     if (profileRes.data) {
       state.profile = {
         displayName: profileRes.data.display_name || fallbackName,
         learningGoal: profileRes.data.learning_goal || state.profile.learningGoal,
         currentWeek: Progress.clampWeek(profileRes.data.current_week),
-        weeklyHoursTarget: profileRes.data.weekly_hours_target || '4–6 hours'
+        weeklyHoursTarget: profileRes.data.weekly_hours_target || '4–6 hours',
+        role: profileRes.data.role === Progress.ROLES.PROFESSOR ? Progress.ROLES.PROFESSOR : Progress.ROLES.STUDENT
       };
       state.readingStatuses = profileRes.data.reading_statuses || {};
       state.lastUpdated = profileRes.data.last_synced_at || profileRes.data.updated_at || state.lastUpdated;
     } else {
-      // Ensure profile row exists if user signed up before trigger ran
       state.profile.displayName = fallbackName;
-      await sb.from('profiles').upsert({
-        id: userId,
-        display_name: state.profile.displayName,
-        learning_goal: state.profile.learningGoal,
-        current_week: state.profile.currentWeek,
-        weekly_hours_target: state.profile.weeklyHoursTarget,
-        reading_statuses: state.readingStatuses,
-        last_synced_at: state.lastUpdated
-      });
+      if (!readOnly) {
+        // Ensure profile row exists if student signed up before trigger ran
+        await sb.from('profiles').upsert({
+          id: studentId,
+          display_name: state.profile.displayName,
+          learning_goal: state.profile.learningGoal,
+          current_week: state.profile.currentWeek,
+          weekly_hours_target: state.profile.weeklyHoursTarget,
+          reading_statuses: state.readingStatuses,
+          last_synced_at: state.lastUpdated
+        });
+      }
     }
 
     let latestTimestamp = new Date(state.lastUpdated).getTime() || 0;
@@ -269,27 +303,228 @@
           state.lastUpdated = row.updated_at;
         }
       });
-    } else if (reviewsRes && isMissingReviewsTableError(reviewsRes.error)) {
-      const localCached = readLocalState(userId, modules) || readLocalState(null, modules);
+    } else if (!readOnly && reviewsRes && isMissingReviewsTableError(reviewsRes.error)) {
+      const localCached = readLocalState(studentId, modules) || readLocalState(null, modules);
       if (localCached && localCached.weeklyReviews) {
         state.weeklyReviews = localCached.weeklyReviews;
       }
     }
 
+    const dbIdToClientId = new Map();
+    if (submissionsRes && !submissionsRes.error && Array.isArray(submissionsRes.data)) {
+      state.practicalSubmissions = submissionsRes.data.map((row) => {
+        const clientId = row.client_id || row.id;
+        dbIdToClientId.set(row.id, clientId);
+        const t = new Date(row.updated_at).getTime();
+        if (t > latestTimestamp) {
+          latestTimestamp = t;
+          state.lastUpdated = row.updated_at;
+        }
+        return {
+          id: clientId,
+          dbId: row.id,
+          weekNumber: row.week_number,
+          taskId: row.task_id || '',
+          title: row.title,
+          submissionType: row.submission_type || 'Practical Activity',
+          submissionUrl: row.submission_url || '',
+          summaryNotes: row.summary_notes,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at
+        };
+      });
+    } else if (!readOnly && submissionsRes && isMissingSubmissionTablesError(submissionsRes.error)) {
+      const localCached = readLocalState(studentId, modules) || readLocalState(null, modules);
+      if (localCached && localCached.practicalSubmissions) {
+        state.practicalSubmissions = localCached.practicalSubmissions;
+      }
+    }
+
+    if (subReviewsRes && !subReviewsRes.error && Array.isArray(subReviewsRes.data)) {
+      subReviewsRes.data.forEach((row) => {
+        const mappedKey = dbIdToClientId.get(row.submission_id) || row.submission_id;
+        state.submissionReviews[mappedKey] = {
+          id: row.id,
+          submissionDbId: row.submission_id,
+          status: row.status || 'Submitted',
+          professorFeedback: row.professor_feedback || '',
+          feedbackHistory: Array.isArray(row.feedback_history) ? row.feedback_history : [],
+          reviewedAt: row.reviewed_at || null,
+          updatedAt: row.updated_at
+        };
+        const t = new Date(row.updated_at).getTime();
+        if (t > latestTimestamp) {
+          latestTimestamp = t;
+          state.lastUpdated = row.updated_at;
+        }
+      });
+    } else if (!readOnly && subReviewsRes && isMissingSubmissionTablesError(subReviewsRes.error)) {
+      const localCached = readLocalState(studentId, modules) || readLocalState(null, modules);
+      if (localCached && localCached.submissionReviews) {
+        state.submissionReviews = localCached.submissionReviews;
+      }
+    }
+
     const normalized = Progress.normalizeState(state, modules);
-    writeLocalState(userId, normalized);
-    return normalized;
+    if (!readOnly) {
+      writeLocalState(studentId, normalized);
+    }
+    return { state: normalized, migrationPending };
   }
 
   /**
-   * Saves profile & reading status updates.
+   * Backwards-compatible Student state loader.
+   */
+  async function loadCloudState(user, modules) {
+    const sb = SkillTrack.Auth.getClient();
+    if (!sb || !user) {
+      return readLocalState(null, modules) || Progress.createDefaultState();
+    }
+    const fallbackName =
+      (user.user_metadata && user.user_metadata.display_name) ||
+      (user.email ? user.email.split('@')[0] : 'Psychology Learner');
+    const result = await fetchStudentStateFromSupabase(sb, user.id, fallbackName, modules, { readOnly: false });
+    return result.state;
+  }
+
+  /**
+   * Loads the authenticated user's role workspace (Student or Professor).
+   * For a Professor account, fetches only their linked Student's read-only data.
+   */
+  async function loadSessionWorkspace(user, modules) {
+    const sb = SkillTrack.Auth.getClient();
+    if (!sb || !user) {
+      return {
+        role: Progress.ROLES.STUDENT,
+        ownState: readLocalState(null, modules) || Progress.createDefaultState(),
+        studentState: null,
+        supervision: null,
+        migrationPending: false
+      };
+    }
+
+    const fallbackName =
+      (user.user_metadata && user.user_metadata.display_name) ||
+      (user.email ? user.email.split('@')[0] : 'Psychology Learner');
+
+    const ownProfileRes = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
+    if (ownProfileRes.error) throw ownProfileRes.error;
+
+    const role =
+      ownProfileRes.data && ownProfileRes.data.role === Progress.ROLES.PROFESSOR
+        ? Progress.ROLES.PROFESSOR
+        : Progress.ROLES.STUDENT;
+
+    if (role === Progress.ROLES.PROFESSOR) {
+      const ownState = Progress.createDefaultState();
+      ownState.profile = {
+        displayName: (ownProfileRes.data && ownProfileRes.data.display_name) || fallbackName,
+        learningGoal: 'Supervising psychology student progress and practical submissions.',
+        currentWeek: 1,
+        weeklyHoursTarget: 'Reviewer',
+        role: Progress.ROLES.PROFESSOR
+      };
+      ownState.lastUpdated =
+        (ownProfileRes.data && (ownProfileRes.data.last_synced_at || ownProfileRes.data.updated_at)) ||
+        ownState.lastUpdated;
+
+      const supRes = await sb
+        .from('supervisions')
+        .select('id, professor_id, student_id, created_at')
+        .eq('professor_id', user.id)
+        .maybeSingle();
+
+      if (supRes.error && !isMissingSubmissionTablesError(supRes.error)) {
+        throw supRes.error;
+      }
+
+      if (supRes.error && isMissingSubmissionTablesError(supRes.error)) {
+        return {
+          role,
+          ownState,
+          studentState: null,
+          supervision: null,
+          migrationPending: true
+        };
+      }
+
+      if (!supRes.data || !supRes.data.student_id) {
+        return {
+          role,
+          ownState,
+          studentState: null,
+          supervision: null,
+          migrationPending: false
+        };
+      }
+
+      const studentResult = await fetchStudentStateFromSupabase(
+        sb,
+        supRes.data.student_id,
+        'Psychology Student',
+        modules,
+        { readOnly: true }
+      );
+
+      return {
+        role,
+        ownState,
+        studentState: studentResult.state,
+        supervision: {
+          professorId: user.id,
+          studentId: supRes.data.student_id,
+          linkedAt: supRes.data.created_at
+        },
+        migrationPending: studentResult.migrationPending
+      };
+    }
+
+    // Student role
+    const [studentResult, supRes] = await Promise.all([
+      fetchStudentStateFromSupabase(sb, user.id, fallbackName, modules, { readOnly: false }),
+      sb.from('supervisions').select('id, professor_id, student_id, created_at').eq('student_id', user.id).maybeSingle()
+    ]);
+
+    const supMissing = supRes.error && isMissingSubmissionTablesError(supRes.error);
+    return {
+      role: Progress.ROLES.STUDENT,
+      ownState: studentResult.state,
+      studentState: null,
+      supervision: !supRes.error && supRes.data
+        ? {
+            professorId: supRes.data.professor_id,
+            studentId: supRes.data.student_id,
+            linkedAt: supRes.data.created_at
+          }
+        : null,
+      migrationPending: Boolean(studentResult.migrationPending || supMissing)
+    };
+  }
+
+  /**
+   * Saves profile & reading status updates (never sends `role` to protect DB triggers).
    */
   async function saveProfileAndMeta(user, state) {
     state.lastUpdated = new Date().toISOString();
-    writeLocalState(user ? user.id : null, state);
+    const isProfessor = state.profile && state.profile.role === Progress.ROLES.PROFESSOR;
+    if (!isProfessor) {
+      writeLocalState(user ? user.id : null, state);
+    }
 
     const sb = SkillTrack.Auth.getClient();
     if (!sb || !user) return { mode: 'local' };
+
+    if (isProfessor) {
+      const { error } = await sb
+        .from('profiles')
+        .update({
+          display_name: state.profile.displayName,
+          last_synced_at: state.lastUpdated
+        })
+        .eq('id', user.id);
+      if (error) throw error;
+      return { mode: 'cloud' };
+    }
 
     const { error } = await sb.from('profiles').upsert({
       id: user.id,
@@ -308,6 +543,7 @@
    * Saves one week's task checklist & completion state.
    */
   async function saveWeekProgress(user, weekNumber, weekEntry, state) {
+    assertStudentWritable(state);
     const now = new Date().toISOString();
     state.lastUpdated = now;
     writeLocalState(user ? user.id : null, state);
@@ -338,6 +574,7 @@
    * Creates or updates a reflection journal entry.
    */
   async function upsertReflection(user, entry, state) {
+    assertStudentWritable(state);
     const now = new Date().toISOString();
     state.lastUpdated = now;
     writeLocalState(user ? user.id : null, state);
@@ -363,6 +600,7 @@
   }
 
   async function deleteReflection(user, reflectionId, state) {
+    assertStudentWritable(state);
     const now = new Date().toISOString();
     state.lastUpdated = now;
     writeLocalState(user ? user.id : null, state);
@@ -385,6 +623,7 @@
    * Creates or updates an evidence link item.
    */
   async function upsertEvidence(user, item, state) {
+    assertStudentWritable(state);
     const now = new Date().toISOString();
     state.lastUpdated = now;
     writeLocalState(user ? user.id : null, state);
@@ -411,6 +650,7 @@
   }
 
   async function deleteEvidence(user, evidenceId, state) {
+    assertStudentWritable(state);
     const now = new Date().toISOString();
     state.lastUpdated = now;
     writeLocalState(user ? user.id : null, state);
@@ -433,6 +673,7 @@
    * Creates or updates a weekly commitment entry.
    */
   async function upsertCommitment(user, commitment, state) {
+    assertStudentWritable(state);
     const now = new Date().toISOString();
     state.lastUpdated = now;
     writeLocalState(user ? user.id : null, state);
@@ -464,6 +705,7 @@
   }
 
   async function deleteCommitment(user, weekNumber, state) {
+    assertStudentWritable(state);
     const now = new Date().toISOString();
     state.lastUpdated = now;
     writeLocalState(user ? user.id : null, state);
@@ -491,6 +733,7 @@
    * Creates or updates a daily accountability check-in (unique per user_id + checkin_date).
    */
   async function upsertDailyCheckin(user, checkin, state) {
+    assertStudentWritable(state);
     const now = new Date().toISOString();
     state.lastUpdated = now;
     writeLocalState(user ? user.id : null, state);
@@ -524,6 +767,7 @@
   }
 
   async function deleteDailyCheckin(user, checkinDate, state) {
+    assertStudentWritable(state);
     const now = new Date().toISOString();
     state.lastUpdated = now;
     writeLocalState(user ? user.id : null, state);
@@ -551,6 +795,7 @@
    * Creates or updates a structured weekly accountability review (unique per user_id + week_number).
    */
   async function upsertWeeklyReview(user, review, state) {
+    assertStudentWritable(state);
     const now = new Date().toISOString();
     state.lastUpdated = now;
     writeLocalState(user ? user.id : null, state);
@@ -583,6 +828,7 @@
   }
 
   async function deleteWeeklyReview(user, weekNumber, state) {
+    assertStudentWritable(state);
     const now = new Date().toISOString();
     state.lastUpdated = now;
     writeLocalState(user ? user.id : null, state);
@@ -607,9 +853,201 @@
   }
 
   /**
+   * Student: Creates or updates a practical work submission and marks it Submitted.
+   */
+  async function upsertPracticalSubmission(user, submission, state, options) {
+    assertStudentWritable(state);
+    const opts = options || {};
+    const now = new Date().toISOString();
+    state.lastUpdated = now;
+    writeLocalState(user ? user.id : null, state);
+
+    const sb = SkillTrack.Auth.getClient();
+    if (!sb || !user) {
+      if (!state.submissionReviews[submission.id] || opts.resubmit) {
+        const prev = state.submissionReviews[submission.id] || {};
+        state.submissionReviews[submission.id] = {
+          id: prev.id || null,
+          submissionDbId: prev.submissionDbId || null,
+          status: 'Submitted',
+          professorFeedback: prev.professorFeedback || '',
+          feedbackHistory: prev.feedbackHistory || [],
+          reviewedAt: prev.reviewedAt || null,
+          updatedAt: now
+        };
+        writeLocalState(null, state);
+      }
+      return { mode: 'local' };
+    }
+
+    const { data, error } = await sb
+      .from('practical_submissions')
+      .upsert(
+        {
+          user_id: user.id,
+          client_id: submission.id,
+          week_number: Number(submission.weekNumber),
+          task_id: submission.taskId || '',
+          title: submission.title,
+          submission_type: submission.submissionType || 'Practical Activity',
+          submission_url: submission.submissionUrl || '',
+          summary_notes: submission.summaryNotes
+        },
+        { onConflict: 'user_id,client_id' }
+      )
+      .select('id, client_id, updated_at')
+      .single();
+
+    if (error) {
+      if (isMissingSubmissionTablesError(error)) {
+        return { mode: 'local-fallback', migrationPending: true };
+      }
+      throw error;
+    }
+
+    if (data && data.id) {
+      submission.dbId = data.id;
+      const existingReview = state.submissionReviews[submission.id];
+      if (!existingReview) {
+        const { error: revErr } = await sb.from('submission_reviews').insert({
+          submission_id: data.id,
+          student_id: user.id,
+          status: 'Submitted',
+          professor_feedback: '',
+          reviewer_id: null
+        });
+        if (revErr && revErr.code !== '23505' && !isMissingSubmissionTablesError(revErr)) {
+          throw revErr;
+        }
+        state.submissionReviews[submission.id] = {
+          id: null,
+          submissionDbId: data.id,
+          status: 'Submitted',
+          professorFeedback: '',
+          feedbackHistory: [],
+          reviewedAt: null,
+          updatedAt: now
+        };
+      } else if (opts.resubmit) {
+        const { error: rpcErr } = await sb.rpc('resubmit_practical_work', { p_submission_id: data.id });
+        if (rpcErr && !isMissingSubmissionTablesError(rpcErr)) {
+          throw rpcErr;
+        }
+        state.submissionReviews[submission.id] = {
+          ...existingReview,
+          submissionDbId: data.id,
+          status: 'Submitted',
+          updatedAt: now
+        };
+      }
+      writeLocalState(user.id, state);
+    }
+
+    await sb.from('profiles').update({ last_synced_at: now }).eq('id', user.id);
+    return { mode: 'cloud' };
+  }
+
+  async function deletePracticalSubmission(user, submissionId, state) {
+    assertStudentWritable(state);
+    const now = new Date().toISOString();
+    state.lastUpdated = now;
+    writeLocalState(user ? user.id : null, state);
+
+    const sb = SkillTrack.Auth.getClient();
+    if (!sb || !user) return { mode: 'local' };
+
+    const { error } = await sb
+      .from('practical_submissions')
+      .delete()
+      .eq('user_id', user.id)
+      .eq('client_id', submissionId);
+    if (error) {
+      if (isMissingSubmissionTablesError(error)) {
+        return { mode: 'local-fallback', migrationPending: true };
+      }
+      throw error;
+    }
+
+    await sb.from('profiles').update({ last_synced_at: now }).eq('id', user.id);
+    return { mode: 'cloud' };
+  }
+
+  /**
+   * Professor: Updates ONLY review status and written feedback on submission_reviews.
+   * Cannot touch practical_submissions or any other student learning table.
+   */
+  async function saveProfessorReview(user, studentId, submission, reviewPayload, studentState) {
+    const sb = SkillTrack.Auth.getClient();
+    if (!sb || !user) {
+      throw new Error('Sign in with your Professor account to save feedback.');
+    }
+    if (!studentId || !submission || !submission.dbId) {
+      throw new Error('Missing submission reference for cloud review.');
+    }
+    if (!Progress.SUBMISSION_STATUSES.includes(reviewPayload.status)) {
+      throw new Error('Invalid review status selected.');
+    }
+
+    const now = new Date().toISOString();
+    const prevReview = (studentState.submissionReviews && studentState.submissionReviews[submission.id]) || {};
+    const prevHistory = Array.isArray(prevReview.feedbackHistory) ? prevReview.feedbackHistory : [];
+    const cleanFeedback = String(reviewPayload.professorFeedback || '').trim();
+
+    const updatedHistory =
+      cleanFeedback || prevReview.status !== reviewPayload.status
+        ? [
+            {
+              status: reviewPayload.status,
+              feedback: cleanFeedback,
+              reviewedAt: now
+            },
+            ...prevHistory
+          ].slice(0, 25)
+        : prevHistory;
+
+    const { data, error } = await sb
+      .from('submission_reviews')
+      .upsert(
+        {
+          submission_id: submission.dbId,
+          student_id: studentId,
+          reviewer_id: user.id,
+          status: reviewPayload.status,
+          professor_feedback: cleanFeedback,
+          feedback_history: updatedHistory,
+          reviewed_at: now
+        },
+        { onConflict: 'submission_id' }
+      )
+      .select('*')
+      .single();
+
+    if (error) {
+      if (isMissingSubmissionTablesError(error)) {
+        throw new Error('Database migration 005 must be applied in Supabase before saving reviews.');
+      }
+      throw error;
+    }
+
+    studentState.submissionReviews = studentState.submissionReviews || {};
+    studentState.submissionReviews[submission.id] = {
+      id: data ? data.id : prevReview.id || null,
+      submissionDbId: submission.dbId,
+      status: data ? data.status : reviewPayload.status,
+      professorFeedback: data ? data.professor_feedback : cleanFeedback,
+      feedbackHistory: data && Array.isArray(data.feedback_history) ? data.feedback_history : updatedHistory,
+      reviewedAt: (data && data.reviewed_at) || now,
+      updatedAt: (data && data.updated_at) || now
+    };
+
+    return { mode: 'cloud', review: studentState.submissionReviews[submission.id] };
+  }
+
+  /**
    * Pushes an entire state snapshot to Supabase (used for JSON import or guest->cloud migration).
    */
   async function syncFullStateToCloud(user, state) {
+    assertStudentWritable(state);
     state.lastUpdated = new Date().toISOString();
     writeLocalState(user ? user.id : null, state);
 
@@ -738,6 +1176,24 @@
       throw delRevRes.error;
     }
 
+    // 8. Upsert practical submissions safely without deleting existing submission_reviews
+    const subRows = (state.practicalSubmissions || []).map((s) => ({
+      user_id: user.id,
+      client_id: s.id,
+      week_number: Number(s.weekNumber),
+      task_id: s.taskId || '',
+      title: s.title,
+      submission_type: s.submissionType || 'Practical Activity',
+      submission_url: s.submissionUrl || '',
+      summary_notes: s.summaryNotes
+    }));
+    if (subRows.length > 0) {
+      const { error: subErr } = await sb
+        .from('practical_submissions')
+        .upsert(subRows, { onConflict: 'user_id,client_id' });
+      if (subErr && !isMissingSubmissionTablesError(subErr)) throw subErr;
+    }
+
     return { mode: 'cloud' };
   }
 
@@ -747,6 +1203,7 @@
     clearGuestLocalState,
     hasMeaningfulData,
     loadCloudState,
+    loadSessionWorkspace,
     saveProfileAndMeta,
     saveWeekProgress,
     upsertReflection,
@@ -759,6 +1216,9 @@
     deleteDailyCheckin,
     upsertWeeklyReview,
     deleteWeeklyReview,
+    upsertPracticalSubmission,
+    deletePracticalSubmission,
+    saveProfessorReview,
     syncFullStateToCloud
   };
 })(window);

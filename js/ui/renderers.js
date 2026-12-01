@@ -32,6 +32,11 @@
     return `<span class="commitment-status-pill is-${escapeHtml(tone)}">${escapeHtml(label)}</span>`;
   }
 
+  function submissionStatusBadge(status) {
+    const meta = Progress.getSubmissionStatusMeta(status);
+    return `<span class="commitment-status-pill is-${escapeHtml(meta.tone)}">${escapeHtml(meta.status)}</span>`;
+  }
+
   function timeGreeting() {
     const hour = new Date().getHours();
     if (hour < 12) return 'Good morning';
@@ -546,6 +551,46 @@
                   </div>
                 </div>
               </div>
+
+              ${(() => {
+                const subSummary = Progress.calculatePracticalSubmissionsSummary(state, modules);
+                const latestWithFeedback = subSummary.items.find((i) => i.professorFeedback);
+                return `
+                  <div class="card card-cream">
+                    <div class="card-header">
+                      <div>
+                        <span class="journal-hand-note">supervisor feedback</span>
+                        <h3 class="card-title" style="margin-top: 0.1rem;">Practical Work &amp; Reviews</h3>
+                        <p class="card-subtitle">${subSummary.totalSubmissions} submitted · ${subSummary.reviewedCount} reviewed</p>
+                      </div>
+                      <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="submissions">Open Queue →</button>
+                    </div>
+                    <div class="grid-2" style="gap: 0.65rem; margin-bottom: ${latestWithFeedback ? '0.85rem' : '0'};">
+                      <div class="commitment-metric-box">
+                        <span class="commitment-metric-label">Pending Review</span>
+                        <span style="font-weight: 700; font-size: 0.95rem;">${subSummary.pendingReviewCount} item${subSummary.pendingReviewCount === 1 ? '' : 's'}</span>
+                      </div>
+                      <div class="commitment-metric-box">
+                        <span class="commitment-metric-label">Needs Revision</span>
+                        <span style="font-weight: 700; font-size: 0.95rem;">${subSummary.needsImprovementCount} item${subSummary.needsImprovementCount === 1 ? '' : 's'}</span>
+                      </div>
+                    </div>
+                    ${
+                      latestWithFeedback
+                        ? `<div class="feedback-quote-box">
+                            <div style="display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.3rem;">
+                              <strong style="font-size: 0.82rem;">Latest Feedback · ${escapeHtml(latestWithFeedback.title)}</strong>
+                              ${submissionStatusBadge(latestWithFeedback.status)}
+                            </div>
+                            <p style="font-size: 0.84rem; margin: 0;">${escapeHtml(latestWithFeedback.professorFeedback)}</p>
+                          </div>`
+                        : `<div style="margin-top: 0.85rem;">
+                            <button type="button" class="btn btn-sage btn-sm" data-nav-jump="submissions">Submit Practical Work</button>
+                          </div>`
+                    }
+                  </div>
+                `;
+              })()}
             `;
           })()}
 
@@ -984,7 +1029,10 @@
                   <option value="Research Breakdown">Research Breakdown</option>
                 </select>
               </div>
-              <button type="submit" class="btn btn-primary btn-sm">Add Week ${mod.week} Evidence Link</button>
+              <div style="display: flex; gap: 0.55rem; flex-wrap: wrap;">
+                <button type="submit" class="btn btn-primary btn-sm">Add Week ${mod.week} Evidence Link</button>
+                <button type="button" class="btn btn-sage btn-sm" data-submit-week-practical="${mod.week}">Submit for Professor Review →</button>
+              </div>
             </form>
 
             ${
@@ -2499,7 +2547,7 @@
               <div>
                 <span class="journal-hand-note">learning portfolio</span>
                 <h2 class="serif-title" style="font-size: 1.55rem; margin: 0.1rem 0 0;">Evidence &amp; Assignments Vault</h2>
-                <p class="card-subtitle">Store links to your study summaries, worksheets, and Week 12 capstone presentation.</p>
+                <p class="card-subtitle">Store reference links to your study notes and worksheets. Ready for feedback? Use <strong>Practical Work</strong> to submit assignments for your professor.</p>
               </div>
               <span class="badge badge-blue">${state.evidence.length} Items</span>
             </div>
@@ -2607,10 +2655,278 @@
   }
 
   /**
-   * 7. ACCOUNT, CLOUD CONNECTION & BACKUP SETTINGS VIEW
+   * 6B. STUDENT PRACTICAL WORK SUBMISSIONS & PROFESSOR FEEDBACK VIEW
+   */
+  function renderSubmissions(ctx) {
+    const { state, modules, filters, supervision } = ctx;
+    const summary = Progress.calculatePracticalSubmissionsSummary(state, modules);
+    const query = (filters.submissionQuery || '').trim().toLowerCase();
+    const weekFilter = filters.submissionWeek || 'all';
+    const statusFilter = filters.submissionStatus || 'all';
+    const editingId = filters.editingSubmissionId || null;
+    const editingItem = editingId
+      ? summary.items.find((s) => s.id === editingId) || null
+      : null;
+
+    const formWeek = editingItem
+      ? editingItem.weekNumber
+      : Progress.clampWeek(filters.submissionFormWeek || state.profile.currentWeek || 1);
+    const activeModule = modules.find((m) => m.week === formWeek) || modules[0];
+
+    const filtered = summary.items.filter((item) => {
+      if (weekFilter !== 'all' && String(item.weekNumber) !== String(weekFilter)) return false;
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (!query) return true;
+      return `${item.title} ${item.submissionType} ${item.summaryNotes} ${item.professorFeedback} ${item.taskTitle}`
+        .toLowerCase()
+        .includes(query);
+    });
+
+    return `
+      <div class="card card-cream has-doodle-corner" style="margin-bottom: 1.35rem;">
+        ${Doodles.botanicalCorner()}
+        <div class="card-header" style="margin-bottom: 0.85rem; position: relative; z-index: 1;">
+          <div>
+            <span class="journal-hand-note">guided practice &amp; review</span>
+            <h2 class="serif-title" style="font-size: 1.65rem; margin: 0.1rem 0 0;">Practical Work Submissions &amp; Feedback</h2>
+            <p class="card-subtitle">
+              Submit completed practical psychology activities for supervisor review, track statuses, and read written feedback.
+              ${supervision ? '<strong style="color: var(--sage-dark);">Supervisor linked.</strong>' : ''}
+            </p>
+          </div>
+          <span class="badge badge-blue">${summary.totalSubmissions} Submissions</span>
+        </div>
+
+        <div class="grid-4" style="position: relative; z-index: 1;">
+          <div class="commitment-metric-box">
+            <span class="commitment-metric-label">Total Submitted</span>
+            <span class="commitment-metric-val">${summary.totalSubmissions}</span>
+          </div>
+          <div class="commitment-metric-box">
+            <span class="commitment-metric-label">Pending Review</span>
+            <span class="commitment-metric-val">${summary.pendingReviewCount}</span>
+          </div>
+          <div class="commitment-metric-box">
+            <span class="commitment-metric-label">Reviewed</span>
+            <span class="commitment-metric-val" style="color: var(--status-success);">${summary.reviewedCount}</span>
+          </div>
+          <div class="commitment-metric-box">
+            <span class="commitment-metric-label">Needs Improvement</span>
+            <span class="commitment-metric-val" style="color: var(--terracotta-dark);">${summary.needsImprovementCount}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="dashboard-split">
+        <div>
+          <div class="card" style="margin-bottom: 1.2rem;">
+            <div class="toolbar" style="margin-bottom: 0;">
+              <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input id="submission-search-input" class="input" type="search" placeholder="Search submission title, notes, or feedback..." value="${escapeHtml(filters.submissionQuery || '')}" />
+              </div>
+              <select id="submission-status-filter" class="select" aria-label="Filter by review status">
+                <option value="all" ${statusFilter === 'all' ? 'selected' : ''}>All Statuses</option>
+                ${Progress.SUBMISSION_STATUSES.map(
+                  (st) => `<option value="${escapeHtml(st)}" ${statusFilter === st ? 'selected' : ''}>${escapeHtml(st)}</option>`
+                ).join('')}
+              </select>
+              <select id="submission-week-filter" class="select" aria-label="Filter by week">
+                <option value="all" ${weekFilter === 'all' ? 'selected' : ''}>All Weeks</option>
+                ${modules
+                  .map(
+                    (m) =>
+                      `<option value="${m.week}" ${String(weekFilter) === String(m.week) ? 'selected' : ''}>Week ${m.week}: ${escapeHtml(m.title)}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+          </div>
+
+          <div style="display: grid; gap: 1rem;">
+            ${
+              filtered.length
+                ? filtered
+                    .map(
+                      (item) => `
+                        <article class="card card-interactive">
+                          <div class="entry-header" style="margin-bottom: 0.55rem;">
+                            <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                              <span class="badge badge-blue">Week ${item.weekNumber}: ${escapeHtml(item.weekTitle)}</span>
+                              <span class="badge badge-neutral">${escapeHtml(item.submissionType)}</span>
+                              ${submissionStatusBadge(item.status)}
+                            </div>
+                            <span style="font-size: 0.76rem; color: var(--text-muted);">${escapeHtml(Progress.formatTimestamp(item.updatedAt))}</span>
+                          </div>
+
+                          <h3 class="card-title" style="margin-bottom: 0.35rem;">${escapeHtml(item.title)}</h3>
+                          ${
+                            item.taskTitle
+                              ? `<p style="font-size: 0.8rem; color: var(--muted-blue-dark); font-weight: 600; margin-bottom: 0.45rem;">Activity: ${escapeHtml(item.taskTitle)}</p>`
+                              : ''
+                          }
+                          <p style="font-size: 0.9rem; white-space: pre-wrap; color: var(--text-primary); margin-bottom: 0.65rem;">${escapeHtml(item.summaryNotes)}</p>
+                          ${
+                            item.submissionUrl
+                              ? `<p style="font-size: 0.82rem; margin-bottom: 0.75rem; word-break: break-all;">
+                                  <a href="${escapeHtml(item.submissionUrl)}" target="_blank" rel="noopener noreferrer">Open Attached Work Link ↗</a>
+                                </p>`
+                              : ''
+                          }
+
+                          ${
+                            item.professorFeedback
+                              ? `<div class="feedback-quote-box" style="margin-bottom: 0.85rem;">
+                                  <div style="display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.35rem;">
+                                    <span style="font-size: 0.78rem; font-weight: 700; color: var(--muted-blue-dark);">Professor Feedback</span>
+                                    <span style="font-size: 0.74rem; color: var(--text-muted);">${item.reviewedAt ? escapeHtml(Progress.formatTimestamp(item.reviewedAt)) : ''}</span>
+                                  </div>
+                                  <p style="font-size: 0.88rem; white-space: pre-wrap; margin: 0; color: var(--text-primary);">${escapeHtml(item.professorFeedback)}</p>
+                                </div>`
+                              : `<div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.8rem;">Awaiting supervisor feedback.</div>`
+                          }
+
+                          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-secondary btn-sm" data-edit-submission="${escapeHtml(item.id)}">
+                              ${item.status === 'Needs Improvement' ? 'Revise & Edit' : 'Edit Submission'}
+                            </button>
+                            <button type="button" class="btn btn-danger-soft btn-sm" data-delete-submission="${escapeHtml(item.id)}">Delete</button>
+                          </div>
+                        </article>
+                      `
+                    )
+                    .join('')
+                : `<div class="empty-state">No practical work submissions match your filter yet. Use the submission form to send completed work for professor review.</div>`
+            }
+          </div>
+        </div>
+
+        <aside class="sticky-panel">
+          <div class="card card-blush">
+            <div class="card-header" style="margin-bottom: 0.85rem;">
+              <div>
+                <span class="journal-hand-note">${editingItem ? 'revise work' : 'send for review'}</span>
+                <h3 class="card-title" style="margin-top: 0.1rem;">${editingItem ? 'Edit Practical Submission' : 'Submit Practical Work'}</h3>
+              </div>
+            </div>
+
+            <form id="submission-form">
+              <input id="sub-id" type="hidden" value="${editingItem ? escapeHtml(editingItem.id) : ''}" />
+              <div class="field-group">
+                <label class="field-label" for="sub-week">Module Week</label>
+                <select id="sub-week" class="select" style="width: 100%;">
+                  ${modules
+                    .map(
+                      (m) => `<option value="${m.week}" ${formWeek === m.week ? 'selected' : ''}>Week ${m.week}: ${escapeHtml(m.title)}</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="sub-task-id">Linked Practical Activity (Optional)</label>
+                <select id="sub-task-id" class="select" style="width: 100%;">
+                  <option value="">General Week ${formWeek} Practical Work</option>
+                  ${(activeModule ? activeModule.tasks : [])
+                    .map(
+                      (t) =>
+                        `<option value="${escapeHtml(t.id)}" ${editingItem && editingItem.taskId === t.id ? 'selected' : ''}>${escapeHtml(t.label)}</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="sub-type">Submission Type</label>
+                <select id="sub-type" class="select" style="width: 100%;">
+                  ${Progress.SUBMISSION_TYPES.map(
+                    (tp) =>
+                      `<option value="${escapeHtml(tp)}" ${(editingItem ? editingItem.submissionType : '') === tp ? 'selected' : ''}>${escapeHtml(tp)}</option>`
+                  ).join('')}
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="sub-title">Submission Title</label>
+                <input id="sub-title" class="input" type="text" required maxlength="180" placeholder="e.g., Week ${formWeek} Case Study Reflection" value="${editingItem ? escapeHtml(editingItem.title) : ''}" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="sub-url">Work Link (Optional, https://...)</label>
+                <input id="sub-url" class="input" type="url" placeholder="https://docs.google.com/..." value="${editingItem ? escapeHtml(editingItem.submissionUrl || '') : ''}" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="sub-notes">Practical Summary / Written Response</label>
+                <textarea id="sub-notes" class="textarea" required maxlength="3000" placeholder="Summarize what you did, key findings, or write your complete practical response...">${editingItem ? escapeHtml(editingItem.summaryNotes) : ''}</textarea>
+              </div>
+              ${
+                editingItem && editingItem.status !== 'Submitted'
+                  ? `<label class="check-item" style="margin-bottom: 0.9rem; padding: 0.7rem 0.85rem;">
+                      <input id="sub-resubmit" type="checkbox" checked />
+                      <span class="check-item-label" style="font-size: 0.84rem;">Mark status back to <strong>Submitted</strong> for professor re-review</span>
+                    </label>`
+                  : ''
+              }
+              <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                <button type="submit" class="btn btn-primary">${editingItem ? 'Save Submission Changes' : 'Submit for Review'}</button>
+                ${editingItem ? `<button type="button" id="cancel-edit-submission" class="btn btn-secondary">Cancel</button>` : ''}
+              </div>
+            </form>
+          </div>
+        </aside>
+      </div>
+    `;
+  }
+
+  /**
+   * 7. ACCOUNT, CLOUD CONNECTION & BACKUP SETTINGS VIEW (Role-Aware)
    */
   function renderSettings(ctx) {
-    const { state, user, authConfig } = ctx;
+    const { state, user, authConfig, role, supervision, studentState } = ctx;
+    const isProfessor = role === Progress.ROLES.PROFESSOR;
+
+    if (isProfessor) {
+      return `
+        <div class="grid-2">
+          <div class="card card-cream">
+            <span class="journal-hand-note">supervisor profile</span>
+            <h2 class="serif-title" style="font-size: 1.45rem; margin-top: 0.1rem;">Reviewer Account</h2>
+            <p class="card-subtitle" style="margin-bottom: 1rem;">Manage your reviewer display name. Student records remain strictly under the student's ownership.</p>
+
+            <div class="callout callout-info" style="margin-bottom: 1rem;">
+              <div>
+                <strong>Role:</strong> Professor / Supervisor (Read-only student access + Submission Review &amp; Feedback)<br />
+                <strong>Assigned Student:</strong> ${
+                  supervision && studentState
+                    ? `${escapeHtml(studentState.profile.displayName)} (Week ${studentState.profile.currentWeek})`
+                    : 'Not linked yet in Supabase <code>supervisions</code> table'
+                }
+              </div>
+            </div>
+
+            <form id="profile-form">
+              <div class="field-group">
+                <label class="field-label" for="prof-name">Professor Display Name</label>
+                <input id="prof-name" class="input" type="text" required value="${escapeHtml(state.profile.displayName)}" />
+              </div>
+              <button type="submit" class="btn btn-primary">Save Display Name</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <span class="journal-hand-note">cloud session</span>
+            <h2 class="serif-title" style="font-size: 1.45rem; margin-top: 0.1rem;">Supabase Cloud Sync &amp; Session</h2>
+            <p class="card-subtitle" style="margin-bottom: 1rem;">
+              ${user ? `Signed in as <strong>${escapeHtml(user.email)}</strong>.` : 'Not signed in.'}
+            </p>
+            <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+              ${
+                user
+                  ? `<button type="button" id="prof-refresh-data-btn" class="btn btn-sage">Refresh Student Data</button>
+                     <button type="button" id="settings-signout-btn" class="btn btn-danger-soft">Sign Out</button>`
+                  : `<button type="button" id="settings-open-auth-btn" class="btn btn-primary">Sign In</button>`
+              }
+            </div>
+          </div>
+        </div>
+      `;
+    }
     return `
       <div class="grid-2">
         <!-- Learner Profile -->
@@ -2712,6 +3028,706 @@
     `;
   }
 
+  /**
+   * Shared empty/unlinked state helper for Professor Reviewer views.
+   */
+  function renderProfessorGateCard(ctx) {
+    const { user, supervision, studentState, migrationPending } = ctx;
+    if (!user) {
+      return `
+        <div class="card card-cream">
+          <h2 class="serif-title">Professor Sign-In Required</h2>
+          <p class="card-subtitle">Sign in with your Supabase Professor account to inspect student progress and review practical submissions.</p>
+          <button type="button" id="prof-signin-cta" class="btn btn-primary">Sign In</button>
+        </div>
+      `;
+    }
+    if (migrationPending) {
+      return `
+        <div class="card card-blush">
+          <span class="journal-hand-note">database setup needed</span>
+          <h2 class="serif-title">Apply Migration 005 in Supabase</h2>
+          <p>The supervision &amp; review tables (<code>supervisions</code>, <code>practical_submissions</code>, <code>submission_reviews</code>) are not yet present in your Supabase project.</p>
+          <p class="card-subtitle">Run <code>supabase/migrations/005_professor_review_system.sql</code> in Supabase SQL Editor, then refresh this page.</p>
+        </div>
+      `;
+    }
+    if (!supervision || !studentState) {
+      return `
+        <div class="card card-cream">
+          <span class="journal-hand-note">supervision pairing</span>
+          <h2 class="serif-title">No Student Assigned Yet</h2>
+          <p>Your account has the <strong>Professor</strong> role, and it is ready to supervise one student once paired in <code>public.supervisions</code>.</p>
+          <div class="callout callout-info" style="margin-bottom: 1rem;">
+            <div>
+              In your Supabase SQL Editor, insert one row into <code>public.supervisions</code> mapping your Professor UUID (<code>${escapeHtml(user.id)}</code>) to your Student's user UUID, then click Refresh below.
+            </div>
+          </div>
+          <button type="button" id="prof-refresh-data-btn" class="btn btn-primary">Refresh Student Link</button>
+        </div>
+      `;
+    }
+    return '';
+  }
+
+  /**
+   * PROFESSOR 1: REVIEWER OVERVIEW DASHBOARD
+   */
+  function renderProfOverview(ctx) {
+    const gate = renderProfessorGateCard(ctx);
+    if (gate) return gate;
+
+    const { studentState, modules } = ctx;
+    const overview = Progress.calculateProfessorOverview(studentState, modules);
+    const { studentProfile, scorecard, submissionsSummary, commitmentsSummary, checkins } = overview;
+    const pendingItems = submissionsSummary.items.filter(
+      (s) => s.status === 'Submitted' || s.status === 'Under Review'
+    );
+
+    return `
+      <section class="hero-banner has-doodle-corner">
+        ${Doodles.botanicalCorner()}
+        <div style="position: relative; z-index: 1; flex: 1;">
+          <div class="hero-eyebrow">
+            <span>Supervisor Review Workspace</span>
+            <span>·</span>
+            <span>Read-Only Monitoring + Written Feedback</span>
+          </div>
+          <h2 class="hero-title">${escapeHtml(studentProfile.displayName)}’s Learning Progress</h2>
+          <p class="hero-desc">${escapeHtml(studentProfile.learningGoal)}</p>
+          <div class="hero-actions">
+            <button type="button" class="btn btn-primary btn-continue-hero" data-nav-jump="prof-submissions">
+              Review Pending Submissions (${submissionsSummary.pendingReviewCount}) →
+            </button>
+            <button type="button" class="btn btn-secondary" data-nav-jump="prof-accountability">
+              Accountability Reports
+            </button>
+            <button type="button" id="prof-refresh-data-btn" class="btn btn-sage">
+              Refresh Live Data
+            </button>
+          </div>
+        </div>
+        <div class="progress-ring-card">
+          <div class="progress-ring-wrap">
+            <svg class="progress-ring-svg" viewBox="0 0 146 146">
+              <circle class="progress-ring-track" cx="73" cy="73" r="58"></circle>
+              <circle class="progress-ring-fill" cx="73" cy="73" r="58" stroke-dasharray="${2 * Math.PI * 58}" stroke-dashoffset="${2 * Math.PI * 58 - (scorecard.overallTaskPercentage / 100) * (2 * Math.PI * 58)}"></circle>
+            </svg>
+            <div class="progress-ring-center">
+              <div class="progress-ring-pct">${scorecard.overallTaskPercentage}%</div>
+              <div class="progress-ring-label">Overall</div>
+            </div>
+          </div>
+          <div style="font-size: 0.78rem; color: var(--text-muted); font-weight: 600;">
+            Active: Week ${scorecard.activeWeek}
+          </div>
+        </div>
+      </section>
+
+      <div class="grid-4" style="margin-bottom: 1.45rem;">
+        <div class="card stat-card is-sage">
+          <div class="stat-label">Tasks Completed</div>
+          <div class="stat-value">${scorecard.completedTasks} / ${scorecard.totalTasks}</div>
+          <div class="stat-foot">${scorecard.pendingTasks} remaining · ${scorecard.overdueCount} overdue</div>
+        </div>
+        <div class="card stat-card is-blush">
+          <div class="stat-label">Pending Review</div>
+          <div class="stat-value">${submissionsSummary.pendingReviewCount}</div>
+          <div class="stat-foot">${submissionsSummary.submittedCount} Submitted · ${submissionsSummary.underReviewCount} Under Review</div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-label">Reviewed Work</div>
+          <div class="stat-value">${submissionsSummary.reviewedCount} / ${submissionsSummary.totalSubmissions}</div>
+          <div class="stat-foot">${submissionsSummary.needsImprovementCount} marked Needs Improvement</div>
+        </div>
+        <div class="card stat-card is-sage">
+          <div class="stat-label">Commitments &amp; Hours</div>
+          <div class="stat-value">${scorecard.commitmentsAchieved} / ${scorecard.commitmentsSet}</div>
+          <div class="stat-foot">${scorecard.totalLoggedHours} hrs logged · ${checkins.length} check-ins</div>
+        </div>
+      </div>
+
+      <div class="dashboard-split">
+        <div style="display: grid; gap: 1.35rem;">
+          <div class="card card-cream">
+            <div class="card-header">
+              <div>
+                <span class="journal-hand-note">action queue</span>
+                <h3 class="card-title" style="margin-top: 0.1rem;">Practical Submissions Awaiting Review</h3>
+                <p class="card-subtitle">Click Review to inspect full work, update status, and leave written feedback.</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="prof-submissions">View All (${submissionsSummary.totalSubmissions})</button>
+            </div>
+            ${
+              pendingItems.length
+                ? `<div style="display: grid; gap: 0.75rem;">
+                    ${pendingItems
+                      .slice(0, 5)
+                      .map(
+                        (item) => `
+                          <div class="entry-item">
+                            <div class="entry-header">
+                              <div style="display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center;">
+                                <span class="badge badge-blue">Week ${item.weekNumber}</span>
+                                <span class="badge badge-neutral">${escapeHtml(item.submissionType)}</span>
+                                ${submissionStatusBadge(item.status)}
+                              </div>
+                              <span style="font-size: 0.75rem; color: var(--text-muted);">${escapeHtml(Progress.formatTimestamp(item.updatedAt))}</span>
+                            </div>
+                            <strong style="font-size: 0.94rem;">${escapeHtml(item.title)}</strong>
+                            <p style="font-size: 0.84rem; margin: 0;">${escapeHtml(item.summaryNotes.slice(0, 180))}${item.summaryNotes.length > 180 ? '...' : ''}</p>
+                            <div>
+                              <button type="button" class="btn btn-primary btn-sm" data-prof-open-submission="${escapeHtml(item.id)}">Review &amp; Give Feedback</button>
+                            </div>
+                          </div>
+                        `
+                      )
+                      .join('')}
+                  </div>`
+                : `<div class="empty-state">No submissions waiting in the review queue right now.</div>`
+            }
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Recent Daily Check-in History</h3>
+                <p class="card-subtitle">Student’s latest study logs and challenges.</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="prof-activity">All Check-ins →</button>
+            </div>
+            ${
+              checkins.length
+                ? `<div style="display: grid; gap: 0.65rem;">
+                    ${checkins
+                      .slice(0, 5)
+                      .map(
+                        (c) => `
+                          <div class="entry-item">
+                            <div class="entry-header">
+                              <strong>${escapeHtml(c.learningTopic)}</strong>
+                              <span class="badge badge-sage">${escapeHtml(c.checkinDate)} · ${c.durationMinutes} min</span>
+                            </div>
+                            <div style="font-size: 0.85rem;">${escapeHtml(c.whatLearned)}</div>
+                            ${c.challenges ? `<div style="font-size: 0.8rem; color: var(--terracotta-dark);">Challenge: ${escapeHtml(c.challenges)}</div>` : ''}
+                          </div>
+                        `
+                      )
+                      .join('')}
+                  </div>`
+                : `<div class="empty-state">No daily check-ins recorded by student yet.</div>`
+            }
+          </div>
+        </div>
+
+        <div style="display: grid; gap: 1.35rem;">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <span class="journal-hand-note">weekly pace</span>
+                <h3 class="card-title" style="margin-top: 0.1rem;">Weekly Commitment Completion</h3>
+                <p class="card-subtitle">${commitmentsSummary.achievedCount} achieved · ${commitmentsSummary.onTrackCount} on track · ${commitmentsSummary.attentionCount} need attention</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-nav-jump="prof-accountability">Details →</button>
+            </div>
+            ${
+              commitmentsSummary.currentCommitment && commitmentsSummary.currentCommitment.hasCommitment
+                ? (() => {
+                    const cur = commitmentsSummary.currentCommitment;
+                    return `
+                      <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.55rem;">
+                        <strong>Week ${cur.weekNumber}: ${escapeHtml(cur.focusSkill)}</strong>
+                        ${commitmentStatusBadge(cur)}
+                      </div>
+                      <div class="progress-bar-track" style="margin-bottom: 0.65rem;">
+                        <div class="progress-bar-fill ${cur.achievementPercentage >= 100 ? 'is-complete' : ''}" style="width: ${Math.min(100, cur.achievementPercentage)}%"></div>
+                      </div>
+                      <div style="font-size: 0.82rem; color: var(--text-secondary);">
+                        Hours: <strong>${cur.actualHours} / ${cur.targetHours} hrs</strong> · Tasks: <strong>${cur.completedTasks} / ${cur.targetTasks}</strong> (${cur.achievementPercentage}%)
+                      </div>
+                    `;
+                  })()
+                : `<p style="font-size: 0.86rem; color: var(--text-muted); margin: 0;">Student has not set a commitment target for Week ${scorecard.activeWeek} yet.</p>`
+            }
+          </div>
+
+          <div class="card card-cream">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Recent Feedback History</h3>
+                <p class="card-subtitle">${submissionsSummary.feedbackHistory.length} review updates logged</p>
+              </div>
+            </div>
+            ${
+              submissionsSummary.feedbackHistory.length
+                ? `<div style="display: grid; gap: 0.6rem;">
+                    ${submissionsSummary.feedbackHistory
+                      .slice(0, 5)
+                      .map(
+                        (fb) => `
+                          <div class="entry-item">
+                            <div class="entry-header">
+                              <strong style="font-size: 0.84rem;">${escapeHtml(fb.submissionTitle)}</strong>
+                              ${submissionStatusBadge(fb.status)}
+                            </div>
+                            ${fb.feedback ? `<p style="font-size: 0.82rem; margin: 0;">${escapeHtml(fb.feedback)}</p>` : ''}
+                            <span style="font-size: 0.72rem; color: var(--text-muted);">Week ${fb.weekNumber} · ${fb.reviewedAt ? escapeHtml(Progress.formatTimestamp(fb.reviewedAt)) : 'Recorded'}</span>
+                          </div>
+                        `
+                      )
+                      .join('')}
+                  </div>`
+                : `<div class="empty-state">No professor feedback written yet.</div>`
+            }
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * PROFESSOR 2: PRACTICAL SUBMISSIONS & WRITTEN FEEDBACK QUEUE
+   */
+  function renderProfSubmissions(ctx) {
+    const gate = renderProfessorGateCard(ctx);
+    if (gate) return gate;
+
+    const { studentState, modules, filters } = ctx;
+    const summary = Progress.calculatePracticalSubmissionsSummary(studentState, modules);
+    const query = (filters.profSubQuery || '').trim().toLowerCase();
+    const weekFilter = filters.profSubWeek || 'all';
+    const statusFilter = filters.profSubStatus || 'all';
+
+    const filtered = summary.items.filter((item) => {
+      if (weekFilter !== 'all' && String(item.weekNumber) !== String(weekFilter)) return false;
+      if (statusFilter === 'pending') {
+        if (item.status !== 'Submitted' && item.status !== 'Under Review') return false;
+      } else if (statusFilter !== 'all' && item.status !== statusFilter) {
+        return false;
+      }
+      if (!query) return true;
+      return `${item.title} ${item.submissionType} ${item.summaryNotes} ${item.professorFeedback}`
+        .toLowerCase()
+        .includes(query);
+    });
+
+    const selectedId = filters.profSelectedSubmissionId || (filtered[0] ? filtered[0].id : null);
+    const selectedItem = summary.items.find((i) => i.id === selectedId) || null;
+
+    return `
+      <div class="callout callout-info" style="margin-bottom: 1.25rem;">
+        <div>
+          <strong>Professor Review Desk:</strong> Student work fields are strictly read-only. You can update the review status (<code>Submitted</code>, <code>Under Review</code>, <code>Reviewed</code>, <code>Needs Improvement</code>) and write feedback for the student.
+        </div>
+      </div>
+
+      <div class="grid-4" style="margin-bottom: 1.3rem;">
+        <div class="card stat-card"><div class="stat-label">All Submissions</div><div class="stat-value">${summary.totalSubmissions}</div></div>
+        <div class="card stat-card is-blush"><div class="stat-label">Pending Review</div><div class="stat-value">${summary.pendingReviewCount}</div></div>
+        <div class="card stat-card is-sage"><div class="stat-label">Reviewed</div><div class="stat-value">${summary.reviewedCount}</div></div>
+        <div class="card stat-card"><div class="stat-label">Needs Improvement</div><div class="stat-value">${summary.needsImprovementCount}</div></div>
+      </div>
+
+      <div class="dashboard-split">
+        <div>
+          <div class="card card-cream" style="margin-bottom: 1.15rem;">
+            <div class="toolbar" style="margin-bottom: 0;">
+              <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input id="prof-sub-search" class="input" type="search" placeholder="Search practical submissions..." value="${escapeHtml(filters.profSubQuery || '')}" />
+              </div>
+              <select id="prof-sub-status-filter" class="select">
+                <option value="all" ${statusFilter === 'all' ? 'selected' : ''}>All Statuses</option>
+                <option value="pending" ${statusFilter === 'pending' ? 'selected' : ''}>Pending Review Queue</option>
+                ${Progress.SUBMISSION_STATUSES.map(
+                  (st) => `<option value="${escapeHtml(st)}" ${statusFilter === st ? 'selected' : ''}>${escapeHtml(st)}</option>`
+                ).join('')}
+              </select>
+              <select id="prof-sub-week-filter" class="select">
+                <option value="all" ${weekFilter === 'all' ? 'selected' : ''}>All Weeks</option>
+                ${modules
+                  .map(
+                    (m) =>
+                      `<option value="${m.week}" ${String(weekFilter) === String(m.week) ? 'selected' : ''}>Week ${m.week}: ${escapeHtml(m.title)}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+          </div>
+
+          <div style="display: grid; gap: 0.95rem; margin-bottom: 1.5rem;">
+            ${
+              filtered.length
+                ? filtered
+                    .map(
+                      (item) => `
+                        <article class="card card-interactive ${selectedItem && selectedItem.id === item.id ? 'card-blush' : ''}">
+                          <div class="entry-header" style="margin-bottom: 0.5rem;">
+                            <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                              <span class="badge badge-blue">Week ${item.weekNumber}: ${escapeHtml(item.weekTitle)}</span>
+                              <span class="badge badge-neutral">${escapeHtml(item.submissionType)}</span>
+                              ${submissionStatusBadge(item.status)}
+                            </div>
+                            <span style="font-size: 0.76rem; color: var(--text-muted);">${escapeHtml(Progress.formatTimestamp(item.updatedAt))}</span>
+                          </div>
+                          <h3 class="card-title" style="margin-bottom: 0.3rem;">${escapeHtml(item.title)}</h3>
+                          ${item.taskTitle ? `<p style="font-size: 0.8rem; font-weight: 600; color: var(--muted-blue-dark); margin-bottom: 0.4rem;">Activity: ${escapeHtml(item.taskTitle)}</p>` : ''}
+                          <p style="font-size: 0.88rem; white-space: pre-wrap; margin-bottom: 0.65rem;">${escapeHtml(item.summaryNotes)}</p>
+                          ${
+                            item.submissionUrl
+                              ? `<p style="font-size: 0.82rem; word-break: break-all; margin-bottom: 0.65rem;">
+                                  <a href="${escapeHtml(item.submissionUrl)}" target="_blank" rel="noopener noreferrer">Open Student Work Link ↗</a>
+                                </p>`
+                              : ''
+                          }
+                          ${
+                            item.professorFeedback
+                              ? `<div class="feedback-quote-box" style="margin-bottom: 0.75rem;">
+                                  <strong style="font-size: 0.78rem; color: var(--muted-blue-dark);">Saved Feedback:</strong>
+                                  <p style="font-size: 0.84rem; margin: 0.2rem 0 0; white-space: pre-wrap;">${escapeHtml(item.professorFeedback)}</p>
+                                </div>`
+                              : ''
+                          }
+                          <button type="button" class="btn btn-primary btn-sm" data-prof-select-submission="${escapeHtml(item.id)}">
+                            ${selectedItem && selectedItem.id === item.id ? 'Selected in Review Panel' : 'Open in Review Panel'}
+                          </button>
+                        </article>
+                      `
+                    )
+                    .join('')
+                : `<div class="empty-state">No practical work submissions match your filter.</div>`
+            }
+          </div>
+
+          <!-- Feedback History Log -->
+          <div class="card">
+            <h3 class="card-title" style="margin-bottom: 0.35rem;">Professor Feedback History</h3>
+            <p class="card-subtitle" style="margin-bottom: 0.9rem;">Chronological audit trail of status decisions and written feedback.</p>
+            ${
+              summary.feedbackHistory.length
+                ? `<div style="display: grid; gap: 0.65rem;">
+                    ${summary.feedbackHistory
+                      .map(
+                        (fb) => `
+                          <div class="entry-item">
+                            <div class="entry-header">
+                              <strong>Week ${fb.weekNumber} · ${escapeHtml(fb.submissionTitle)}</strong>
+                              ${submissionStatusBadge(fb.status)}
+                            </div>
+                            ${fb.feedback ? `<div style="font-size: 0.86rem; white-space: pre-wrap;">${escapeHtml(fb.feedback)}</div>` : ''}
+                            <div style="font-size: 0.74rem; color: var(--text-muted);">${fb.reviewedAt ? escapeHtml(Progress.formatTimestamp(fb.reviewedAt)) : 'Timestamp recorded on save'}</div>
+                          </div>
+                        `
+                      )
+                      .join('')}
+                  </div>`
+                : `<div class="empty-state">No feedback entries recorded yet.</div>`
+            }
+          </div>
+        </div>
+
+        <aside class="sticky-panel">
+          <div class="card card-cream">
+            ${
+              selectedItem
+                ? `
+                  <span class="journal-hand-note">supervisor evaluation</span>
+                  <h3 class="card-title" style="margin-top: 0.1rem;">Review: ${escapeHtml(selectedItem.title)}</h3>
+                  <p class="card-subtitle" style="margin-bottom: 0.9rem;">Week ${selectedItem.weekNumber} · ${escapeHtml(selectedItem.submissionType)}</p>
+
+                  <form id="prof-review-form">
+                    <input id="prof-rev-submission-id" type="hidden" value="${escapeHtml(selectedItem.id)}" />
+                    <div class="field-group">
+                      <label class="field-label" for="prof-rev-status">Review Status</label>
+                      <select id="prof-rev-status" class="select" style="width: 100%;">
+                        ${Progress.SUBMISSION_STATUSES.map(
+                          (st) => `<option value="${escapeHtml(st)}" ${selectedItem.status === st ? 'selected' : ''}>${escapeHtml(st)}</option>`
+                        ).join('')}
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="prof-rev-feedback">Written Feedback for Student</label>
+                      <textarea id="prof-rev-feedback" class="textarea" maxlength="2000" placeholder="Write constructive feedback on strengths, conceptual accuracy, research depth, and next improvements...">${escapeHtml(selectedItem.professorFeedback || '')}</textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="width: 100%;">Save Status &amp; Feedback</button>
+                  </form>
+                `
+                : `<div class="empty-state">Select a submission from the list to inspect and review it.</div>`
+            }
+          </div>
+        </aside>
+      </div>
+    `;
+  }
+
+  /**
+   * PROFESSOR 3: COMMITMENTS, SCORECARD & WEEKLY ACCOUNTABILITY REVIEWS (READ-ONLY)
+   */
+  function renderProfAccountability(ctx) {
+    const gate = renderProfessorGateCard(ctx);
+    if (gate) return gate;
+
+    const { studentState, modules } = ctx;
+    const overview = Progress.calculateProfessorOverview(studentState, modules);
+    const { scorecard, commitmentsSummary, weeklyReviewsList } = overview;
+
+    const maxChartHours = Math.max(
+      1,
+      ...scorecard.weeklySummaries.map((w) => Math.max(w.loggedHours || 0, w.targetHours || 0))
+    );
+    const barGap = 44;
+    const chartLeft = 40;
+    const chartHeight = 145;
+    const chartBottom = 175;
+    const svgWidth = chartLeft + scorecard.weeklySummaries.length * barGap + 24;
+
+    return `
+      <div class="callout callout-info" style="margin-bottom: 1.25rem;">
+        <div>
+          <strong>Read-Only Accountability View:</strong> Displaying real student task completion, logged hours, weekly commitments, and end-of-week self-reviews.
+        </div>
+      </div>
+
+      <div class="grid-4" style="margin-bottom: 1.35rem;">
+        <div class="card stat-card is-sage"><div class="stat-label">Tasks Done</div><div class="stat-value">${scorecard.completedTasks} / ${scorecard.totalTasks}</div></div>
+        <div class="card stat-card"><div class="stat-label">Commitments Achieved</div><div class="stat-value">${commitmentsSummary.achievedCount} / ${commitmentsSummary.totalCommitments}</div></div>
+        <div class="card stat-card is-blush"><div class="stat-label">Weekly Reviews Filled</div><div class="stat-value">${weeklyReviewsList.length} / 12</div></div>
+        <div class="card stat-card"><div class="stat-label">Logged Study Hours</div><div class="stat-value">${scorecard.totalLoggedHours} hrs</div></div>
+      </div>
+
+      <div class="card" style="margin-bottom: 1.35rem;">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Weekly Learning Hours &amp; Targets Trend (Weeks 1–12)</h3>
+            <p class="card-subtitle">Sage = actual logged hours · Dotted/dashed outline = commitment hours target.</p>
+          </div>
+        </div>
+        <div class="scorecard-chart-wrap">
+          <svg class="scorecard-svg-chart" viewBox="0 0 ${svgWidth} 210" role="img" aria-label="Student 12-week logged hours versus commitment target">
+            ${scorecard.weeklySummaries
+              .map((w, idx) => {
+                const x = chartLeft + idx * barGap;
+                const actualH = Math.round(((w.loggedHours || 0) / maxChartHours) * chartHeight);
+                const targetH = w.targetHours ? Math.round((w.targetHours / maxChartHours) * chartHeight) : 0;
+                return `
+                  <g>
+                    ${
+                      w.targetHours
+                        ? `<rect x="${x}" y="${chartBottom - targetH}" width="24" height="${Math.max(2, targetH)}" rx="4" fill="none" stroke="#8FA89B" stroke-width="1.5" stroke-dasharray="3 2"></rect>`
+                        : ''
+                    }
+                    <rect x="${x + 3}" y="${chartBottom - actualH}" width="18" height="${Math.max(2, actualH)}" rx="4" fill="${w.isActiveWeek ? '#527F78' : '#6F9584'}"></rect>
+                    <text x="${x + 12}" y="195" text-anchor="middle" font-size="11" fill="#5D6B65">W${w.week}</text>
+                    <text x="${x + 12}" y="${chartBottom - Math.max(actualH, targetH) - 6}" text-anchor="middle" font-size="10" fill="#2A3531">${w.loggedHours}h</text>
+                  </g>
+                `;
+              })
+              .join('')}
+          </svg>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom: 1.35rem;">
+        <div class="card card-cream">
+          <h3 class="card-title" style="margin-bottom: 0.75rem;">Weekly Commitments Breakdown</h3>
+          <div class="weekly-summary-list">
+            ${commitmentsSummary.perWeek
+              .map(
+                (c) => `
+                  <div class="weekly-summary-row ${c.weekNumber === scorecard.activeWeek ? 'is-active' : ''}">
+                    <div>
+                      <strong>Week ${c.weekNumber}: ${escapeHtml(c.weekTitle)}</strong>
+                      <div style="font-size: 0.78rem; color: var(--text-muted);">${c.hasCommitment ? escapeHtml(c.focusSkill) : 'No commitment set'}</div>
+                    </div>
+                    <div style="font-size: 0.82rem;">Hours: <strong>${c.hasCommitment ? `${c.actualHours}/${c.targetHours}` : '—'}</strong></div>
+                    <div style="font-size: 0.82rem;">Tasks: <strong>${c.hasCommitment ? `${c.completedTasks}/${c.targetTasks}` : '—'}</strong></div>
+                    <div>${commitmentStatusBadge(c)}</div>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title" style="margin-bottom: 0.75rem;">Weekly Accountability Reviews (Student Reports)</h3>
+          ${
+            weeklyReviewsList.length
+              ? `<div style="display: grid; gap: 0.9rem;">
+                  ${weeklyReviewsList
+                    .map(
+                      (rev) => `
+                        <article class="entry-item">
+                          <div class="entry-header">
+                            <strong>Week ${rev.weekNumber} Review</strong>
+                            ${rev.summary ? `<span class="badge badge-sage">${rev.summary.completedTasks}/${rev.summary.totalTasks} tasks · ${rev.summary.loggedHours}h</span>` : ''}
+                          </div>
+                          ${rev.achievedGoals ? `<div style="font-size: 0.83rem;"><strong>Achieved:</strong> ${escapeHtml(rev.achievedGoals)}</div>` : ''}
+                          ${rev.incompleteTasks ? `<div style="font-size: 0.83rem;"><strong>Incomplete:</strong> ${escapeHtml(rev.incompleteTasks)}</div>` : ''}
+                          ${rev.challenges ? `<div style="font-size: 0.83rem;"><strong>Challenges:</strong> ${escapeHtml(rev.challenges)}</div>` : ''}
+                          ${rev.skillsDeveloped ? `<div style="font-size: 0.83rem;"><strong>Skills Developed:</strong> ${escapeHtml(rev.skillsDeveloped)}</div>` : ''}
+                          ${rev.improvements ? `<div style="font-size: 0.83rem;"><strong>Improvements:</strong> ${escapeHtml(rev.improvements)}</div>` : ''}
+                          ${rev.nextWeekCommitment ? `<div style="font-size: 0.83rem; color: var(--muted-blue-dark);"><strong>Next Week Commitment:</strong> ${escapeHtml(rev.nextWeekCommitment)}</div>` : ''}
+                        </article>
+                      `
+                    )
+                    .join('')}
+                </div>`
+              : `<div class="empty-state">Student has not saved any Weekly Accountability Reviews yet.</div>`
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * PROFESSOR 4: STUDENT CHECK-INS, MODULE PROGRESS & REFLECTION JOURNAL (READ-ONLY)
+   */
+  function renderProfActivity(ctx) {
+    const gate = renderProfessorGateCard(ctx);
+    if (gate) return gate;
+
+    const { studentState, modules, filters } = ctx;
+    const overview = Progress.calculateProfessorOverview(studentState, modules);
+    const weekFilter = filters.profActivityWeek || 'all';
+
+    const checkins = overview.checkins.filter(
+      (c) => weekFilter === 'all' || String(c.weekNumber) === String(weekFilter)
+    );
+    const reflections = overview.reflections.filter(
+      (r) => weekFilter === 'all' || String(r.weekNumber) === String(weekFilter)
+    );
+    const evidence = overview.evidence.filter(
+      (e) => weekFilter === 'all' || String(e.weekNumber) === String(weekFilter)
+    );
+
+    return `
+      <div class="callout callout-info" style="margin-bottom: 1.25rem;">
+        <div>
+          <strong>Read-Only Learning Activity &amp; Reflections:</strong> Student journals, daily check-ins, completed activities, and evidence links cannot be altered by reviewers.
+        </div>
+      </div>
+
+      <div class="card card-cream" style="margin-bottom: 1.35rem;">
+        <div class="card-header" style="margin-bottom: 0;">
+          <div>
+            <h2 class="serif-title" style="font-size: 1.5rem; margin: 0;">Student Check-ins, Reflections &amp; Module Activity</h2>
+            <p class="card-subtitle">${overview.checkins.length} check-ins · ${overview.reflections.length} reflections · ${overview.evidence.length} evidence items</p>
+          </div>
+          <select id="prof-activity-week-filter" class="select" aria-label="Filter student activity by week">
+            <option value="all" ${weekFilter === 'all' ? 'selected' : ''}>All 12 Weeks</option>
+            ${modules
+              .map(
+                (m) => `<option value="${m.week}" ${String(weekFilter) === String(m.week) ? 'selected' : ''}>Week ${m.week}: ${escapeHtml(m.title)}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom: 1.35rem;">
+        <div class="card">
+          <h3 class="card-title" style="margin-bottom: 0.75rem;">Daily Check-in Logs (${checkins.length})</h3>
+          ${
+            checkins.length
+              ? `<div style="display: grid; gap: 0.75rem;">
+                  ${checkins
+                    .map(
+                      (c) => `
+                        <article class="entry-item">
+                          <div class="entry-header">
+                            <strong>${escapeHtml(c.learningTopic)}</strong>
+                            <span class="badge badge-sage">${escapeHtml(c.checkinDate)} · ${c.durationMinutes} min</span>
+                          </div>
+                          ${c.tasksWorked ? `<div style="font-size: 0.8rem; color: var(--muted-blue-dark);">Tasks: ${escapeHtml(c.tasksWorked)}</div>` : ''}
+                          <div style="font-size: 0.86rem;"><strong>Learned:</strong> ${escapeHtml(c.whatLearned)}</div>
+                          ${c.challenges ? `<div style="font-size: 0.82rem; color: var(--terracotta-dark);"><strong>Challenges:</strong> ${escapeHtml(c.challenges)}</div>` : ''}
+                          ${c.nextAction ? `<div style="font-size: 0.82rem;"><strong>Next Action:</strong> ${escapeHtml(c.nextAction)}</div>` : ''}
+                        </article>
+                      `
+                    )
+                    .join('')}
+                </div>`
+              : `<div class="empty-state">No daily check-ins for the selected filter.</div>`
+          }
+        </div>
+
+        <div class="card card-cream">
+          <h3 class="card-title" style="margin-bottom: 0.75rem;">Personal Reflection Journal (${reflections.length})</h3>
+          ${
+            reflections.length
+              ? `<div style="display: grid; gap: 0.75rem;">
+                  ${reflections
+                    .map(
+                      (r) => `
+                        <article class="entry-item journal-entry-card">
+                          <div class="entry-header">
+                            <span class="badge badge-blush">${r.weekNumber ? `Week ${r.weekNumber}` : 'General'} · ${escapeHtml(r.moodTag)}</span>
+                            <span style="font-size: 0.74rem; color: var(--text-muted);">${escapeHtml(Progress.formatTimestamp(r.updatedAt))}</span>
+                          </div>
+                          ${r.promptQuestion ? `<div style="font-size: 0.8rem; font-weight: 600; color: var(--muted-blue-dark);">${escapeHtml(r.promptQuestion)}</div>` : ''}
+                          <p style="font-size: 0.87rem; white-space: pre-wrap; margin: 0;">${escapeHtml(r.content)}</p>
+                        </article>
+                      `
+                    )
+                    .join('')}
+                </div>`
+              : `<div class="empty-state">No journal reflections for the selected filter.</div>`
+          }
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 class="card-title" style="margin-bottom: 0.75rem;">Module Completion Breakdown</h3>
+          <div style="display: grid; gap: 0.65rem;">
+            ${overview.overallStats.weekStats
+              .filter((w) => weekFilter === 'all' || String(w.week) === String(weekFilter))
+              .map(
+                (w) => `
+                  <div class="entry-item">
+                    <div class="entry-header">
+                      <strong>Week ${w.week}: ${escapeHtml(w.title)}</strong>
+                      ${statusBadge(w.status)}
+                    </div>
+                    <div class="progress-bar-track is-sm">
+                      <div class="progress-bar-fill ${w.isCompleted ? 'is-complete' : ''}" style="width: ${w.percentage}%"></div>
+                    </div>
+                    <div style="font-size: 0.78rem; color: var(--text-muted);">${w.completedCount} of ${w.totalTasks} practical &amp; study tasks completed (${w.percentage}%)</div>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title" style="margin-bottom: 0.75rem;">Evidence Vault Links (${evidence.length})</h3>
+          ${
+            evidence.length
+              ? `<div style="display: grid; gap: 0.65rem;">
+                  ${evidence
+                    .map(
+                      (e) => `
+                        <div class="entry-item">
+                          <div class="entry-header">
+                            <a href="${escapeHtml(e.url)}" target="_blank" rel="noopener noreferrer" style="font-weight: 700;">${escapeHtml(e.title)} ↗</a>
+                            <span class="badge badge-blue">Week ${e.weekNumber}</span>
+                          </div>
+                          <span class="badge badge-neutral" style="align-self: flex-start;">${escapeHtml(e.category)}</span>
+                          ${e.notes ? `<p style="font-size: 0.82rem; margin: 0;">${escapeHtml(e.notes)}</p>` : ''}
+                        </div>
+                      `
+                    )
+                    .join('')}
+                </div>`
+              : `<div class="empty-state">No evidence items for the selected filter.</div>`
+          }
+        </div>
+      </div>
+    `;
+  }
+
   SkillTrack.Renderers = {
     escapeHtml,
     renderDashboard,
@@ -2724,6 +3740,11 @@
     renderJournal,
     renderLibrary,
     renderEvidence,
-    renderSettings
+    renderSubmissions,
+    renderSettings,
+    renderProfOverview,
+    renderProfSubmissions,
+    renderProfAccountability,
+    renderProfActivity
   };
 })(window);

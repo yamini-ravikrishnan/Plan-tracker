@@ -24,6 +24,34 @@
     'Professional & Portfolio Growth'
   ];
 
+  const ROLES = {
+    STUDENT: 'student',
+    PROFESSOR: 'professor'
+  };
+
+  const SUBMISSION_STATUSES = [
+    'Submitted',
+    'Under Review',
+    'Reviewed',
+    'Needs Improvement'
+  ];
+
+  const SUBMISSION_TYPES = [
+    'Practical Activity',
+    'Case Analysis',
+    'Research Summary',
+    'Field Observation',
+    'Capstone Project',
+    'Other'
+  ];
+
+  function getSubmissionStatusMeta(status) {
+    if (status === 'Reviewed') return { status: 'Reviewed', tone: 'success' };
+    if (status === 'Under Review') return { status: 'Under Review', tone: 'info' };
+    if (status === 'Needs Improvement') return { status: 'Needs Improvement', tone: 'warning' };
+    return { status: 'Submitted', tone: 'neutral' };
+  }
+
   function createDefaultState() {
     const now = new Date().toISOString();
     return {
@@ -33,7 +61,8 @@
         learningGoal:
           'Build a strong 12-week foundation in psychological knowledge, research literacy, communication, and ethics.',
         currentWeek: 1,
-        weeklyHoursTarget: '4–6 hours'
+        weeklyHoursTarget: '4–6 hours',
+        role: ROLES.STUDENT
       },
       weeklyProgress: {},     // { "1": { completedTasks: ["w1-t1"], manualCompleted: false, updatedAt: iso } }
       weeklyCommitments: {},  // { "1": { weekNumber: 1, targetHours: 5, actualHours: 0, targetTasks: 5, focusSkill, weeklyObjective, createdAt, updatedAt } }
@@ -41,6 +70,8 @@
       dailyCheckins: [],      // [{ id, checkinDate: "YYYY-MM-DD", weekNumber, learningTopic, tasksWorked, durationMinutes, whatLearned, challenges, nextAction, createdAt, updatedAt }]
       reflections: [],        // [{ id, weekNumber, promptQuestion, content, moodTag, createdAt, updatedAt }]
       evidence: [],           // [{ id, weekNumber, title, url, category, notes, createdAt, updatedAt }]
+      practicalSubmissions: [], // [{ id, dbId, weekNumber, taskId, title, submissionType, submissionUrl, summaryNotes, createdAt, updatedAt }]
+      submissionReviews: {},    // { [submissionId]: { id, submissionDbId, status, professorFeedback, feedbackHistory, reviewedAt, updatedAt } }
       readingStatuses: {},    // { "book-psychology-2e": "reading" | "completed" | "want_to_read" }
       lastUpdated: now
     };
@@ -212,7 +243,8 @@
       weeklyHoursTarget:
         typeof profileRaw.weeklyHoursTarget === 'string' && profileRaw.weeklyHoursTarget.trim()
           ? profileRaw.weeklyHoursTarget.trim().slice(0, 40)
-          : '4–6 hours'
+          : '4–6 hours',
+      role: profileRaw.role === ROLES.PROFESSOR ? ROLES.PROFESSOR : ROLES.STUDENT
     };
 
     const validTasksByWeek = new Map();
@@ -378,6 +410,70 @@
       }
     }
 
+    if (Array.isArray(raw.practicalSubmissions)) {
+      const seenSubIds = new Set();
+      base.practicalSubmissions = raw.practicalSubmissions
+        .filter(
+          (s) =>
+            s &&
+            typeof s === 'object' &&
+            typeof s.title === 'string' &&
+            s.title.trim() &&
+            typeof s.summaryNotes === 'string' &&
+            s.summaryNotes.trim()
+        )
+        .map((s) => {
+          const id = typeof s.id === 'string' && s.id ? s.id : generateId('sub');
+          return {
+            id,
+            dbId: typeof s.dbId === 'string' && s.dbId ? s.dbId : null,
+            weekNumber: clampWeek(s.weekNumber),
+            taskId: typeof s.taskId === 'string' ? s.taskId.trim().slice(0, 60) : '',
+            title: s.title.trim().slice(0, 180),
+            submissionType:
+              typeof s.submissionType === 'string' && s.submissionType.trim()
+                ? s.submissionType.trim().slice(0, 60)
+                : SUBMISSION_TYPES[0],
+            submissionUrl: isValidHttpUrl(s.submissionUrl) ? s.submissionUrl.trim() : '',
+            summaryNotes: s.summaryNotes.trim().slice(0, 3000),
+            createdAt: typeof s.createdAt === 'string' ? s.createdAt : base.lastUpdated,
+            updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : base.lastUpdated
+          };
+        })
+        .filter((s) => {
+          if (seenSubIds.has(s.id)) return false;
+          seenSubIds.add(s.id);
+          return true;
+        });
+    }
+
+    if (raw.submissionReviews && typeof raw.submissionReviews === 'object') {
+      const allowedStatuses = new Set(SUBMISSION_STATUSES);
+      for (const [subKey, rev] of Object.entries(raw.submissionReviews)) {
+        if (!rev || typeof rev !== 'object' || !subKey) continue;
+        const status = allowedStatuses.has(rev.status) ? rev.status : 'Submitted';
+        const history = Array.isArray(rev.feedbackHistory)
+          ? rev.feedbackHistory
+              .filter((h) => h && typeof h === 'object' && (h.feedback || h.status))
+              .map((h) => ({
+                status: allowedStatuses.has(h.status) ? h.status : status,
+                feedback: typeof h.feedback === 'string' ? h.feedback.trim().slice(0, 2000) : '',
+                reviewedAt: typeof h.reviewedAt === 'string' ? h.reviewedAt : base.lastUpdated
+              }))
+          : [];
+        base.submissionReviews[subKey] = {
+          id: typeof rev.id === 'string' && rev.id ? rev.id : null,
+          submissionDbId: typeof rev.submissionDbId === 'string' && rev.submissionDbId ? rev.submissionDbId : null,
+          status,
+          professorFeedback:
+            typeof rev.professorFeedback === 'string' ? rev.professorFeedback.trim().slice(0, 2000) : '',
+          feedbackHistory: history,
+          reviewedAt: typeof rev.reviewedAt === 'string' ? rev.reviewedAt : null,
+          updatedAt: typeof rev.updatedAt === 'string' ? rev.updatedAt : base.lastUpdated
+        };
+      }
+    }
+
     base.lastUpdated = typeof raw.lastUpdated === 'string' ? raw.lastUpdated : new Date().toISOString();
     return base;
   }
@@ -394,6 +490,7 @@
       'weeklyCommitments' in payload ||
       'weeklyReviews' in payload ||
       'dailyCheckins' in payload ||
+      'practicalSubmissions' in payload ||
       'reflections' in payload ||
       'evidence' in payload ||
       'profile' in payload;
@@ -887,6 +984,124 @@
     };
   }
 
+  /**
+   * Summarizes practical work submissions paired with Professor review status & feedback.
+   */
+  function calculatePracticalSubmissionsSummary(state, modules) {
+    const safeState = state || createDefaultState();
+    const safeModules = modules || [];
+    const subs = Array.isArray(safeState.practicalSubmissions) ? safeState.practicalSubmissions : [];
+    const reviewsMap = safeState.submissionReviews || {};
+
+    const modByWeek = new Map(safeModules.map((m) => [m.week, m]));
+
+    const items = subs
+      .map((sub) => {
+        const rev = reviewsMap[sub.id] || (sub.dbId ? reviewsMap[sub.dbId] : null) || null;
+        const status = rev && rev.status ? rev.status : 'Submitted';
+        const statusMeta = getSubmissionStatusMeta(status);
+        const mod = modByWeek.get(sub.weekNumber) || null;
+        const task = mod && sub.taskId ? (mod.tasks || []).find((t) => t.id === sub.taskId) : null;
+
+        return {
+          ...sub,
+          weekTitle: mod ? mod.title : `Week ${sub.weekNumber}`,
+          taskTitle: task ? (task.label || task.text || '') : '',
+          status,
+          statusTone: statusMeta.tone,
+          professorFeedback: rev ? rev.professorFeedback || '' : '',
+          feedbackHistory: rev && Array.isArray(rev.feedbackHistory) ? rev.feedbackHistory : [],
+          reviewedAt: rev ? rev.reviewedAt || null : null,
+          reviewUpdatedAt: rev ? rev.updatedAt || null : null
+        };
+      })
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+
+    const submittedCount = items.filter((i) => i.status === 'Submitted').length;
+    const underReviewCount = items.filter((i) => i.status === 'Under Review').length;
+    const reviewedCount = items.filter((i) => i.status === 'Reviewed').length;
+    const needsImprovementCount = items.filter((i) => i.status === 'Needs Improvement').length;
+    const pendingReviewCount = submittedCount + underReviewCount;
+
+    const feedbackHistory = [];
+    for (const item of items) {
+      if (item.feedbackHistory && item.feedbackHistory.length > 0) {
+        item.feedbackHistory.forEach((h) => {
+          feedbackHistory.push({
+            submissionId: item.id,
+            submissionTitle: item.title,
+            weekNumber: item.weekNumber,
+            status: h.status || item.status,
+            statusTone: getSubmissionStatusMeta(h.status || item.status).tone,
+            feedback: h.feedback || '',
+            reviewedAt: h.reviewedAt || item.reviewedAt || item.reviewUpdatedAt
+          });
+        });
+      } else if (item.professorFeedback || item.reviewedAt) {
+        feedbackHistory.push({
+          submissionId: item.id,
+          submissionTitle: item.title,
+          weekNumber: item.weekNumber,
+          status: item.status,
+          statusTone: item.statusTone,
+          feedback: item.professorFeedback,
+          reviewedAt: item.reviewedAt || item.reviewUpdatedAt
+        });
+      }
+    }
+    feedbackHistory.sort((a, b) => String(b.reviewedAt || '').localeCompare(String(a.reviewedAt || '')));
+
+    return {
+      items,
+      totalSubmissions: items.length,
+      submittedCount,
+      underReviewCount,
+      reviewedCount,
+      needsImprovementCount,
+      pendingReviewCount,
+      feedbackHistory
+    };
+  }
+
+  /**
+   * Builds the full Professor Accountability & Review summary strictly from Student data.
+   */
+  function calculateProfessorOverview(studentState, modules) {
+    const safeStudent = normalizeState(studentState, modules);
+    const scorecard = calculateAccountabilityScorecard(safeStudent, modules);
+    const commitmentsSummary = calculateAllCommitmentsSummary(safeStudent, modules);
+    const submissionsSummary = calculatePracticalSubmissionsSummary(safeStudent, modules);
+    const overallStats = calculateOverallStats(safeStudent, modules);
+    const insights = calculateDashboardInsights(safeStudent, modules);
+    const checkins = Array.isArray(safeStudent.dailyCheckins) ? safeStudent.dailyCheckins : [];
+    const reflections = Array.isArray(safeStudent.reflections)
+      ? safeStudent.reflections.slice().sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+      : [];
+    const evidence = Array.isArray(safeStudent.evidence)
+      ? safeStudent.evidence.slice().sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+      : [];
+    const weeklyReviewsList = Object.values(safeStudent.weeklyReviews || {})
+      .sort((a, b) => b.weekNumber - a.weekNumber)
+      .map((rev) => ({
+        ...rev,
+        summary: scorecard.weeklySummaries.find((w) => w.week === rev.weekNumber) || null
+      }));
+
+    return {
+      studentProfile: safeStudent.profile,
+      lastUpdated: safeStudent.lastUpdated,
+      overallStats,
+      insights,
+      scorecard,
+      commitmentsSummary,
+      submissionsSummary,
+      checkins,
+      reflections,
+      evidence,
+      weeklyReviewsList
+    };
+  }
+
   function formatTimestamp(iso) {
     if (!iso) return 'Not updated yet';
     const d = new Date(iso);
@@ -902,6 +1117,10 @@
 
   SkillTrack.Progress = {
     PSYCHOLOGY_FOCUS_SKILLS,
+    ROLES,
+    SUBMISSION_STATUSES,
+    SUBMISSION_TYPES,
+    getSubmissionStatusMeta,
     generateId,
     createDefaultState,
     isValidDateString,
@@ -916,6 +1135,8 @@
     upsertDailyCheckinInList,
     calculateDailyCheckinsSummary,
     calculateAccountabilityScorecard,
+    calculatePracticalSubmissionsSummary,
+    calculateProfessorOverview,
     normalizeState,
     validateImportPayload,
     formatTimestamp

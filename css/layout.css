@@ -375,7 +375,32 @@ button {
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+.role-badge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.28rem 0.72rem;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+
+.role-badge-chip.is-student {
+  background: var(--sage-light);
+  color: var(--sage-dark);
+  border: 1px solid rgba(111, 149, 132, 0.28);
+}
+
+.role-badge-chip.is-professor {
+  background: var(--status-info-bg);
+  color: var(--muted-blue-dark);
+  border: 1px solid rgba(82, 127, 120, 0.34);
 }
 
 .last-updated-chip {
@@ -465,6 +490,18 @@ button {
   display: none;
 }
 
+.mobile-nav-group {
+  display: flex;
+  width: 100%;
+  justify-content: space-around;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.mobile-nav-group[hidden] {
+  display: none;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1140px) {
   .grid-4 {
@@ -533,17 +570,25 @@ button {
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    flex: 1;
     gap: 2px;
     border: none;
     background: transparent;
     color: var(--text-muted);
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     font-weight: 600;
     min-height: 44px;
-    min-width: 54px;
-    padding: 0.38rem 0.65rem;
+    min-width: 0;
+    padding: 0.35rem 0.25rem;
     border-radius: var(--radius-pill);
     transition: all var(--transition-fast);
+  }
+
+  .mobile-nav-item span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
   }
 
   .mobile-nav-item.is-active {
@@ -565,8 +610,12 @@ button {
   }
 
   .topbar {
-    gap: 0.6rem;
-    padding: 0 0.85rem;
+    gap: 0.5rem;
+    padding: 0 0.75rem;
+  }
+
+  .topbar-meta {
+    min-width: 0;
   }
 
   .topbar-breadcrumb {
@@ -575,6 +624,33 @@ button {
 
   .last-updated-chip {
     display: none;
+  }
+
+  .main-content {
+    padding: 1.05rem 0.8rem 5.75rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .role-badge-chip {
+    font-size: 0.68rem;
+    padding: 0.2rem 0.52rem;
+  }
+
+  #topbar-auth-btn {
+    max-width: 104px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-left: 0.65rem;
+    padding-right: 0.65rem;
+  }
+
+  .mobile-bottom-nav {
+    left: 0.45rem;
+    right: 0.45rem;
+    bottom: 0.45rem;
+    padding: 0.35rem 0.3rem;
   }
 }
 
